@@ -9,6 +9,7 @@ from database.db import conn, cur
 
 import numpy as np
 import cv2
+import base64
 
 app = FastAPI()
 
@@ -231,7 +232,11 @@ async def get_documents(user_id: int):
             "user_id": row[1],
             "title": row[2],
             "last_opened": row[3],
-            "images": row[4],
+            "images": [
+                "data:image/jpeg;base64,"
+                + base64.b64encode(bytes.fromhex(image[2:])).decode("utf-8")
+                for image in (row[4] or [])
+            ],
             "extracted_text": row[5],
             "flashcard_words": row[6],
         }
