@@ -159,11 +159,11 @@ onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
 </script>
 
 <template>
-  <div class="content">
+  <div v-if="doc" class="content">
     <div class="top">
       <h1>Flashcards</h1>
       <p class="remaining" v-if="activeBtnIndex == 0">
-        {{ currentWordIndex + 1 }} / {{ doc.flashcard_words.length }}
+        {{ currentWordIndex + 1 }} / {{ doc.flashcard_words?.length ?? 0 }}
       </p>
       <p class="remaining" v-else>
         {{ currentWordIndex + 1 }} / {{ filteredList.length }}
@@ -244,9 +244,17 @@ onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
       <p>Use arrow buttons to navigate</p>
     </div>
   </div>
+  <div v-else class="content empty-state">
+    Select a document from Home to open its vocabulary.
+  </div>
 </template>
 
 <style scoped>
+.empty-state {
+  justify-content: center;
+  color: #64748b;
+}
+
 .content {
   display: flex;
   flex-direction: column;

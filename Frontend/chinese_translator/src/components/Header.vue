@@ -6,6 +6,12 @@ const store = stateStore();
 
 const activeDocId = computed(() => store.activeDocumentId);
 const documents = computed(() => store.documents);
+const vocabularyDocId = computed(
+  () =>
+    documents.value.some((document) => document.id === activeDocId.value)
+      ? activeDocId.value
+      : (documents.value[0]?.id ?? null),
+);
 const user = ref(null);
 
 watch(
@@ -28,10 +34,13 @@ watch(
       <h1 class="logo-text">ZiFlow</h1>
       <ul class="list">
         <li><RouterLink to="/">Home</RouterLink></li>
-        <li>
-          <RouterLink :to="`/documents/${activeDocId}/flashcards`"
-            >Vocabulary</RouterLink
-          >
+        <li v-if="vocabularyDocId != null">
+          <RouterLink :to="`/documents/${vocabularyDocId}/flashcards`">
+            Vocabulary
+          </RouterLink>
+        </li>
+        <li v-else>
+          <span class="disabled-link">Vocabulary</span>
         </li>
       </ul>
     </div>
@@ -91,6 +100,11 @@ a {
   color: black;
   text-decoration: none;
   transition: 0.2s ease;
+}
+
+.disabled-link {
+  color: #94a3b8;
+  cursor: default;
 }
 
 a:hover {

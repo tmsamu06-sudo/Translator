@@ -3,6 +3,7 @@ from pydantic import BaseModel, EmailStr
 from datetime import datetime
 from fastapi.middleware.cors import CORSMiddleware
 from pwdlib import PasswordHash
+import psycopg2
 
 from database.db import conn, cur
 
@@ -20,11 +21,32 @@ app.add_middleware(
 )
 
 
-@app.post("/file-upload")
-async def upload_file(file: UploadFile = File(...)):
+### Upload image + OCR + save image and ocr
+@app.post("/file-upload/{document_id}")
+async def upload_file(
+    document_id: int,
+    page: int,
+    file: UploadFile = File(...),
+):
     from services.extractText import extract
 
     contents = await file.read()
+
+    cur.execute(
+        """
+    INSERT INTO document_images(
+        document_id, 
+        image_url,
+        created_at,
+        page_number
+    )
+    VALUES(%s, %s, %s, %s)
+    """,
+        (document_id, psycopg2.Binary(contents), datetime.now(), page),
+    )
+
+    conn.commit()
+
     nparr = np.frombuffer(contents, np.uint8)
     img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
@@ -154,6 +176,7 @@ async def create_document(doc: Document):
     }
 
 
+### Get document
 @app.get("/get-documents")
 async def get_documents(user_id: int):
     cur.execute(
@@ -216,6 +239,7 @@ async def get_documents(user_id: int):
     ]
 
 
+###Delete document
 @app.delete("/delete-document/{document_id}")
 async def delete_document(document_id: int, user_id: int):
     try:

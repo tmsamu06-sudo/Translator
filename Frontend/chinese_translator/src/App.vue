@@ -20,7 +20,7 @@ watch(
   { immediate: true },
 );
 
-onMounted(() => {
+onMounted(async () => {
   const userHash = localStorage.getItem("user_hash");
 
   try {
@@ -33,6 +33,13 @@ onMounted(() => {
   sessionLoaded = true;
   if (!store.user) {
     router.replace("/auth");
+    return;
+  }
+
+  try {
+    await store.fetchDocuments(store.user.id);
+  } catch (error) {
+    console.error("Could not restore documents:", error);
   }
 });
 </script>

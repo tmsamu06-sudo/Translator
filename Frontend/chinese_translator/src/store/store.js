@@ -6,6 +6,7 @@ export const stateStore = defineStore("stateStore", {
     return {
       user: null,
       documents: [],
+      documentsLoaded: false,
       activeDocumentId: null,
     };
   },
@@ -21,18 +22,23 @@ export const stateStore = defineStore("stateStore", {
     },
 
     async fetchDocuments(userId) {
-      const response = await axios.get("http://127.0.0.1:8000/get-documents", {
-        params: { user_id: userId },
-      });
+      this.documentsLoaded = false;
+      try {
+        const response = await axios.get("http://127.0.0.1:8000/get-documents", {
+          params: { user_id: userId },
+        });
 
-      this.documents = response.data.map((document) => ({
-        ...document,
-        images: document.images ?? [],
-        extracted_text: document.extracted_text ?? [],
-        flashcard_words: document.flashcard_words ?? [],
-      }));
+        this.documents = response.data.map((document) => ({
+          ...document,
+          images: document.images ?? [],
+          extracted_text: document.extracted_text ?? [],
+          flashcard_words: document.flashcard_words ?? [],
+        }));
 
-      return this.documents;
+        return this.documents;
+      } finally {
+        this.documentsLoaded = true;
+      }
     },
   },
 });

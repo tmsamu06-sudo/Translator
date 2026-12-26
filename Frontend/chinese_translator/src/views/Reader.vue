@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watchEffect } from "vue";
+import { ref, computed, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { stateStore } from "../store/store";
 import axios from "axios";
@@ -9,25 +9,30 @@ const router = useRouter();
 const route = useRoute();
 
 const doc = computed(() => store.getDocumentById(Number(route.params.id)));
-store.activeDocumentId = doc.value.id;
-
-watchEffect(() => {
-  if (!doc.value) {
-    router.push("/");
-  }
-});
-
 const activeIndex = ref(0);
 const editableText = ref([]);
-const title = ref(doc.value.title);
+const title = ref("");
 const editMode = ref(false);
 const activeBtnIndex = ref(null);
 const previousActiveIndex = ref(0);
 
+watch(
+  doc,
+  (document) => {
+    if (document) {
+      store.activeDocumentId = document.id;
+      title.value = document.title;
+    } else if (store.documentsLoaded) {
+      router.replace("/");
+    }
+  },
+  { immediate: true },
+);
+
 const getPicture = (e) => {
   const uploaded_file = e.target.files[0];
 
-  if (uploaded_file != null) {
+  if (uploaded_file != null && doc.value) {
     const url = URL.createObjectURL(uploaded_file);
     doc.value.images.push(url);
 
@@ -44,9 +49,12 @@ const sendFile = async (file) => {
 
   try {
     const response = await axios.post(
-      "http://127.0.0.1:8000/file-upload",
+      `http://127.0.0.1:8000/file-upload/${doc.value.id}`,
       formData,
       {
+        params: {
+          page: doc.value.images.length - 1,
+        },
         headers: {
           "Content-Type": "multipart/form-data",
         },
@@ -118,7 +126,7 @@ const removeImgWithText = (index) => {
 };
 </script>
 <template>
-  <div class="content">
+  <div v-if="doc" class="content">
     <div class="left">
       <p class="preview-text">Image Preview</p>
       <div
@@ -321,8 +329,20 @@ const removeImgWithText = (index) => {
       </div>
     </div>
   </div>
+  <div v-else class="content loading-state">
+    {{
+      store.documentsLoaded
+        ? "Document not found. Returning home…"
+        : "Loading document…"
+    }}
+  </div>
 </template>
 <style scoped>
+.loading-state {
+  justify-content: center;
+  align-items: center;
+  color: #64748b;
+}
 .content {
   display: grid;
   grid-template-columns: 15% 66% 19%;

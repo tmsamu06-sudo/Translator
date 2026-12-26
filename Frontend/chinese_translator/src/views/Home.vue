@@ -1,20 +1,26 @@
 <script setup>
 import { stateStore } from "../store/store";
 import { useRouter } from "vue-router";
-import { computed, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import axios from "axios";
 
 const store = stateStore();
 const router = useRouter();
+const documentsLoadError = ref("");
 
 watch(
   () => store.user?.id,
-  (userId) => {
+  async (userId) => {
     if (userId == null) return;
 
-    store.fetchDocuments(userId).catch((error) => {
+    try {
+      await store.fetchDocuments(userId);
+      documentsLoadError.value = "";
+    } catch (error) {
+      documentsLoadError.value =
+        "Could not load documents. Start the backend and try again.";
       console.error("Could not fetch documents:", error);
-    });
+    }
   },
   { immediate: true },
 );
@@ -89,6 +95,7 @@ const deleteDoc = async (document) => {
   </div>
   <div class="docs">
     <h1 class="title">Latest documents</h1>
+    <p v-if="documentsLoadError" class="load-error">{{ documentsLoadError }}</p>
     <div class="document-div">
       <div
         class="doc"
@@ -184,6 +191,12 @@ const deleteDoc = async (document) => {
 
 .docs {
   margin-top: 60px;
+}
+
+.load-error {
+  margin-top: 12px;
+  color: #b91c1c;
+  font-size: 14px;
 }
 
 .document-div {
@@ -292,10 +305,6 @@ const deleteDoc = async (document) => {
 }
 
 .opt {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%);
   height: 35px;
   width: 35px;
   display: grid;
@@ -305,6 +314,7 @@ const deleteDoc = async (document) => {
   transition:
     background-color 0.18s ease,
     color 0.18s ease;
+  margin-bottom: 10px;
 }
 
 .opt svg {
