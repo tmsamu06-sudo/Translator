@@ -1,0 +1,7 @@
+.env
+node_modules
+todo
+.vscode
+.dist
+.github
+.DS_Stire
