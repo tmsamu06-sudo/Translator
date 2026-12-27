@@ -4,6 +4,11 @@ from datetime import datetime
 from fastapi.middleware.cors import CORSMiddleware
 from pwdlib import PasswordHash
 import psycopg2
+from groq import Groq, RateLimitError
+from dotenv import load_dotenv
+import os
+
+load_dotenv()
 
 from database.db import transaction
 
@@ -19,6 +24,40 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+
+system_prompt = """
+You are an expert Mandarin Chinese linguist and a professional
+Chinese-Hungarian language teacher.
+
+Your task is to analyze a selected Chinese word within its
+original sentence and help a Hungarian student understand it.
+
+Rules:
+- Determine the exact meaning based on the provided context.
+- Pay attention to Chinese characters with multiple pronunciations.
+- Provide standard Mandarin pinyin with correct tone marks.
+- Use natural, grammatically correct Hungarian translations.
+- Return only the meaning relevant to the given context.
+- Generate a short, natural Chinese example sentence using
+  the selected word with the same meaning and pronunciation.
+- Provide pinyin for the entire example sentence.
+- Translate the example sentence into natural Hungarian.
+- Use simplified Chinese characters.
+- Do not include explanations, markdown or additional text.
+
+Return ONLY a valid JSON object with the following structure:
+
+{
+    "word": "",
+    "pinyin": "",
+    "meaning": "",
+    "example": "",
+    "example_pinyin": "",
+    "example_meaning": ""
+}
+"""
 
 
 def image_preview(image):
@@ -158,7 +197,6 @@ async def delete_text(image_id: int, user_id: int):
 @app.delete("/delete-image/{image_id}")
 async def delete_image(image_id: int):
     with transaction() as cur:
-        # A legacy page may have several identical copies behind one preview.
         cur.execute(
             """
             DELETE FROM document_images di USING document_images target
@@ -250,6 +288,7 @@ async def login(user: LogUser):
     with transaction() as cur:
         cur.execute("SELECT * FROM users WHERE email = %s", (user.email,))
         existing_user = cur.fetchone()
+
     if not existing_user:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="User not found"
@@ -427,3 +466,35 @@ async def delete_document(document_id: int, user_id: int):
             )
 
         return {"message": "Document deleted", "id": deleted_document[0]}
+
+
+class WordRequest(BaseModel):
+    word: str
+    context: str
+
+
+@app.post("/analyze-word")
+def analyze_word(data: WordRequest):
+    user_prompt = f"""
+    Selected word: {data.word}
+    Context: {data.context}
+    """
+
+    try:
+        response = client.with_options(max_retries=0).chat.completions.create(
+            model="qwen/qwen3.8-27b",
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            temperature=0.2,
+            max_completion_tokens=256,
+            reasoning_effort="none",
+            response_format={"type": "json_object"},
+        )
+    except RateLimitError as exc:
+        raise HTTPException(
+            status_code=429, detail="AI rate limit reached. Please try again later."
+        ) from exc
+
+    return response.choices[0].message.content

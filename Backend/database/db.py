@@ -16,6 +16,6 @@ def transaction():
         password=os.getenv("DB_PASSWORD"),
         port=os.getenv("DB_PORT"),
     )
-    # psycopg2 commits on success and rolls back on error, but leaves closing to us.
+
     with closing(connection), connection, connection.cursor() as cursor:
         yield cursor

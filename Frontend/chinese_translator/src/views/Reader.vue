@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from "vue";
+import { ref, computed, watch, reactive } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { stateStore } from "../store/store";
 import axios from "axios";
@@ -17,8 +17,7 @@ const editingPage = ref(0);
 let originalText = "";
 const title = ref("");
 const editMode = ref(false);
-const activeBtnIndex = ref(null);
-const previousActiveIndex = ref(0);
+const selection = ref(null);
 
 watch(
   doc,
@@ -29,7 +28,7 @@ watch(
       editMode.value = false;
       saveError.value = "";
       activeIndex.value = 0;
-      activeBtnIndex.value = null;
+      selection.value = null;
       try {
         const response = await axios.put(
           `http://127.0.0.1:8000/update-last-opened/${document.id}`,
@@ -41,7 +40,6 @@ watch(
       } catch (error) {
         console.error(error.message);
       }
-
     } else if (store.documentsLoaded) {
       router.replace("/");
     }
@@ -95,13 +93,13 @@ const getPicture = async (event) => {
 const addActive = (index) => {
   if (editMode.value) return;
   activeIndex.value = index;
-  activeBtnIndex.value = null;
+  selection.value = null;
 };
 
 const removeIndex = () => {
   if (activeIndex.value != 0 && doc.value.extracted_text.length > 0) {
     activeIndex.value -= 1;
-    activeBtnIndex.value = null;
+    selection.value = null;
   }
 };
 
@@ -111,19 +109,57 @@ const addIndex = () => {
     doc.value.extracted_text.length > 0
   ) {
     activeIndex.value += 1;
-    activeBtnIndex.value = null;
+    selection.value = null;
   }
 };
 
-const setActiveBtn = (index) => {
-  activeBtnIndex.value = index;
+const endsSentence = (word) => /[。！？.!?]$/.test(word);
+
+const getContext = (words, index) => {
+  let start = index;
+  let end = index;
+
+  while (start > 0 && index - start < 30 && !endsSentence(words[start - 1]))
+    start--;
+  while (
+    end < words.length - 1 &&
+    end - index < 30 &&
+    !endsSentence(words[end])
+  )
+    end++;
+
+  const word = words[index].replace(/[。！？.!?]+$/, "");
+  const sentence = words.slice(start, end + 1);
+
+  sentence[index - start] = words[index].replace(word, `[${word}]`);
+  return { word, context: sentence.join("") };
+};
+
+const selectWord = async (index) => {
+  const words = doc.value.extracted_text[activeIndex.value];
+  const { word, context } = getContext(words, index);
+  const selected = reactive({ index, word });
+  selection.value = selected;
+
+  try {
+    const { data } = await axios.post("http://127.0.0.1:8000/analyze-word", {
+      word,
+      context,
+    });
+    selected.analysis = typeof data === "string" ? JSON.parse(data) : data;
+  } catch (error) {
+    selected.error = error.response?.status === 429
+      ? "AI rate limit reached. Please try again later."
+      : "Could not analyze this word. Select it again to retry.";
+  }
 };
 
 const editText = () => {
   editingPage.value = activeIndex.value;
   const page = doc.value.extracted_text[editingPage.value];
-  originalText = doc.value.images[editingPage.value]?.text ?? page?.join(" ") ?? "";
-  activeBtnIndex.value = null;
+  originalText =
+    doc.value.images[editingPage.value]?.text ?? page?.join(" ") ?? "";
+  selection.value = null;
   editableText.value = originalText;
   editMode.value = true;
 };
@@ -141,7 +177,11 @@ const saveText = async (remove = false) => {
   const image = document.images[index];
   const text = remove ? "" : editableText.value;
   const changed = image && text !== originalText;
-  if (changed && !text.trim() && !window.confirm("Delete this page’s text? The image will stay.")) {
+  if (
+    changed &&
+    !text.trim() &&
+    !window.confirm("Delete this page’s text? The image will stay.")
+  ) {
     return;
   }
 
@@ -185,10 +225,9 @@ const saveText = async (remove = false) => {
 
 const addToFlashcards = () => {
   const wordObject = {
-    word: doc.value.extracted_text[activeIndex.value][activeBtnIndex.value],
-    meaning: "Meaning",
+    ...selection.value.analysis,
+    word: selection.value.word,
     known: null,
-    example: "Example sentence",
   };
   doc.value.flashcard_words.push(wordObject);
 };
@@ -203,9 +242,12 @@ const removeImgWithText = async (index) => {
 
   try {
     await axios.delete(`http://127.0.0.1:8000/delete-image/${image.id}`);
+
     document.images.splice(index, 1);
     document.extracted_text.splice(index, 1);
+
     if (image.url.startsWith("blob:")) URL.revokeObjectURL(image.url);
+
     if (doc.value === document) {
       const next = activeIndex.value - Number(index < activeIndex.value);
       addActive(Math.max(0, Math.min(next, document.images.length - 1)));
@@ -395,8 +437,9 @@ const removeImgWithText = async (index) => {
           <button
             v-for="(word, i) in text"
             :key="i"
-            @click="setActiveBtn(i)"
-            :class="{ selected: i === activeBtnIndex }"
+            :disabled="!/[\p{L}\p{N}]/u.test(word)"
+            @click="selectWord(i)"
+            :class="{ selected: i === selection?.index }"
           >
             {{ word }}
           </button>
@@ -421,7 +464,7 @@ const removeImgWithText = async (index) => {
     </div>
     <div class="right">
       <div class="right-content">
-        <div class="no-word" v-if="activeBtnIndex == null">
+        <div class="no-word" v-if="!selection">
           <svg
             class="w-16 h-16 mx-auto mb-4 opacity-30"
             fill="none"
@@ -440,23 +483,30 @@ const removeImgWithText = async (index) => {
           </svg>
           <span>Select a word to see details</span>
         </div>
-        <div v-else class="details">
-          <div class="top-text">
-            <h1 class="hanzi">
-              {{ doc.extracted_text[activeIndex][activeBtnIndex] }}
-            </h1>
-          </div>
-          <hr />
-          <div class="meaning">
-            <p>Meaning</p>
-          </div>
-          <hr />
-          <div class="example-sentence">
-            <p>Example sentence</p>
-          </div>
+        <div v-else class="details" aria-live="polite">
+          <h2 class="hanzi" lang="zh">{{ selection.word }}</h2>
+          <p v-if="selection.error" role="alert">{{ selection.error }}</p>
+          <p v-else-if="!selection.analysis" role="status">Analyzing…</p>
+          <template v-else>
+            <p class="pinyin">{{ selection.analysis.pinyin }}</p>
+            <section>
+              <h3>Meaning</h3>
+              <p class="meaning" lang="hu">{{ selection.analysis.meaning }}</p>
+            </section>
+            <section>
+              <h3>Example sentence</h3>
+              <p class="example" lang="zh">{{ selection.analysis.example }}</p>
+              <p class="pronunciation">{{ selection.analysis.example_pinyin }}</p>
+              <p class="translation" lang="hu">{{ selection.analysis.example_meaning }}</p>
+            </section>
+          </template>
           <div class="down">
-            <button class="addToFlashcards" @click="addToFlashcards">
-              Add To Flashcards
+            <button
+              class="addToFlashcards"
+              :disabled="!selection.analysis"
+              @click="addToFlashcards"
+            >
+              <span aria-hidden="true">＋</span> Add to flashcards
             </button>
           </div>
         </div>
@@ -480,8 +530,8 @@ const removeImgWithText = async (index) => {
 .content {
   display: grid;
   grid-template-columns: clamp(190px, 15%, 300px) minmax(0, 1fr) clamp(
-      220px,
-      19%,
+      272px,
+      23%,
       360px
     );
   grid-template-rows: minmax(0, 1fr);
@@ -739,7 +789,9 @@ svg {
   font-size: 15px;
 }
 
-.delete-text:hover { background: #fef2f2; }
+.delete-text:hover {
+  background: #fef2f2;
+}
 
 .text-edit {
   resize: none;
@@ -785,35 +837,78 @@ svg {
 }
 
 .right-content {
-  width: 80%;
-  margin-left: 10%;
   min-height: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   overflow-wrap: anywhere;
-  padding-block: 20px;
-}
-
-.top-text {
-  min-height: 80px;
-  font-size: 20px;
+  padding: clamp(24px, 5vh, 48px) clamp(18px, 2vw, 30px) 20px;
+  color: #172338;
 }
 
 .hanzi {
-  margin-top: 15%;
+  font-size: clamp(36px, 3.5vw, 48px);
+  font-weight: 600;
+  line-height: 1.25;
+  margin-bottom: 6px;
 }
 
-.meaning,
-.example-sentence {
-  min-height: 64px;
-  margin-top: 25px;
+.pinyin {
+  color: #1d5ed7;
+  font-size: 20px;
+  font-weight: 500;
 }
 
-hr {
-  width: 98%;
-  margin-left: 1%;
-  opacity: 0.3;
-  border-radius: 20px;
+.details section {
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.details h3 {
+  color: #596a81;
+  font-size: 12px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-bottom: 10px;
+}
+
+.meaning {
+  font-size: 19px;
+  line-height: 1.45;
+  font-weight: 500;
+}
+
+.example {
+  font-size: 21px;
+  line-height: 1.6;
+  line-break: strict;
+}
+
+.pronunciation {
+  margin-top: 5px;
+  color: #52647c;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.translation {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-left: 3px solid #93b8fc;
+  background: #f3f7ff;
+  line-height: 1.5;
+}
+
+.extracted-text button:disabled {
+  background: transparent;
+  color: inherit;
+  cursor: default;
+}
+
+.down button:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .down button {
@@ -821,15 +916,15 @@ hr {
   border: none;
   color: white;
   cursor: pointer;
-  padding: 16px;
+  padding: 14px 8px;
   width: 100%;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
   transition: 0.2s ease;
   border-radius: 12px;
 }
 
-.down button:hover {
+.down button:enabled:hover {
   background: oklch(48.678% 0.21299 262.695);
 }
 
@@ -845,6 +940,7 @@ hr {
   flex-direction: column;
 }
 .down {
+  padding-top: 24px;
   margin-top: auto;
 }
 .no-word {
@@ -857,7 +953,7 @@ hr {
 
 @media (max-width: 960px) {
   .content {
-    grid-template-columns: minmax(0, 1fr) 220px;
+    grid-template-columns: minmax(0, 1fr) 256px;
     grid-template-rows: auto minmax(0, 1fr);
   }
 
@@ -929,32 +1025,10 @@ hr {
     overflow-y: auto;
   }
 
-  .right-content {
-    width: auto;
-    margin: 0 16px;
-  }
-  .no-word {
-    flex-direction: row;
-    gap: 8px;
-  }
-  .no-word svg {
-    margin: 0;
-    width: 28px;
-  }
-  .no-word span,
-  .hanzi {
-    margin: 0;
-  }
-  .top-text,
-  .meaning,
-  .example-sentence {
-    min-height: 0;
-    margin: 0;
-    padding-bottom: 12px;
-  }
-  .meaning,
-  .example-sentence {
-    padding-top: 12px;
-  }
+  .right-content { padding: 18px 16px; }
+  .details section { margin-top: 16px; padding-top: 14px; }
+  .no-word { flex-direction: row; gap: 8px; }
+  .no-word svg { margin: 0; width: 28px; }
+  .no-word span { margin: 0; }
 }
 </style>

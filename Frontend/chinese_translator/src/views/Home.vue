@@ -29,11 +29,15 @@ const documents = computed(() => store.documents);
 
 const previewText = (pages) => {
   const page = pages.find((item) => item?.length || item?.text?.trim());
-  const text = Array.isArray(page) ? page.slice(0, 400).join(" ") : page?.text ?? page ?? "";
-  // Remove OCR token spacing around Chinese characters, preserving Latin word breaks.
+  const text = Array.isArray(page)
+    ? page.slice(0, 400).join(" ")
+    : (page?.text ?? page ?? "");
   return text
     .replace(/\s+/gu, " ")
-    .replace(/([\p{Script=Han}，。！？、；：、“‘（]) +(?=[\p{Script=Han}，。！？、；：”’）])/gu, "$1")
+    .replace(
+      /([\p{Script=Han}，。！？、；：、“‘（]) +(?=[\p{Script=Han}，。！？、；：”’）])/gu,
+      "$1",
+    )
     .trim();
 };
 
@@ -78,10 +82,11 @@ const createNewDoc = async () => {
     };
 
     store.createNewDocument(document);
+
+    router.push(`/documents/${document.id}`);
   } catch (error) {
     console.log(error);
   }
-  /*   router.push(`/documents/${doc.id}`); */
 };
 
 const openDocument = (index) => {
@@ -117,10 +122,13 @@ const deleteDoc = async (document) => {
         @click="openDocument(document.id)"
       >
         <div class="preview">
-          <p class="excerpt" lang="zh">{{ previewText(document.extracted_text) }}</p>
+          <p class="excerpt" lang="zh">
+            {{ previewText(document.extracted_text) }}
+          </p>
           <span class="empty-preview">No text yet</span>
           <span v-if="document.images.length" class="page-count">
-            {{ document.images.length }} {{ document.images.length === 1 ? "page" : "pages" }}
+            {{ document.images.length }}
+            {{ document.images.length === 1 ? "page" : "pages" }}
           </span>
         </div>
         <div class="bottom">
@@ -216,7 +224,6 @@ const deleteDoc = async (document) => {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
   gap: 20px;
-
 }
 
 .doc {
@@ -280,14 +287,22 @@ const deleteDoc = async (document) => {
   overflow: hidden;
 }
 
-.empty-preview, .page-count {
+.empty-preview,
+.page-count {
   color: #596d87;
   font-size: 13px;
 }
 
-.empty-preview { margin: auto; }
-.excerpt:not(:empty) + .empty-preview { display: none; }
-.page-count { margin-top: auto; padding-top: 8px; }
+.empty-preview {
+  margin: auto;
+}
+.excerpt:not(:empty) + .empty-preview {
+  display: none;
+}
+.page-count {
+  margin-top: auto;
+  padding-top: 8px;
+}
 
 .bottom {
   width: 90%;
@@ -340,10 +355,22 @@ const deleteDoc = async (document) => {
 }
 
 @media (max-width: 600px) {
-  .createnew { width: 100%; height: 92px; }
-  .createnew p { font-size: 64px; }
-  .document-div { gap: 12px; }
-  .doc { min-height: 0; }
-  .preview { --lines: 4; height: 162px; }
+  .createnew {
+    width: 100%;
+    height: 92px;
+  }
+  .createnew p {
+    font-size: 64px;
+  }
+  .document-div {
+    gap: 12px;
+  }
+  .doc {
+    min-height: 0;
+  }
+  .preview {
+    --lines: 4;
+    height: 162px;
+  }
 }
 </style>
