@@ -30,7 +30,11 @@ def image_preview(image):
         mime = "image/gif"
     elif data.startswith("UklGR"):
         mime = "image/webp"
-    return {"id": image["id"], "url": f"data:{mime};base64,{data}"}
+    return {
+        "id": image["id"],
+        "url": f"data:{mime};base64,{data}",
+        "text": image["text"],
+    }
 
 
 ### Upload image + OCR + save image and OCR
@@ -45,41 +49,141 @@ async def upload_file(
     contents = await file.read()
 
     with transaction() as cur:
+        cur.execute("SELECT id FROM documents WHERE id = %s FOR UPDATE", (document_id,))
+        if cur.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Document not found")
+
         cur.execute(
             """
-        INSERT INTO document_images(
-            document_id,
-            image_url,
-            created_at,
-            page_number
+            SELECT di.id, di.page_number, et.extracted_text
+            FROM document_images di
+            LEFT JOIN extracted_texts et USING (document_id, page_number)
+            WHERE di.document_id = %s AND di.image_url::bytea = %s
+            ORDER BY di.page_number, di.id, et.id DESC LIMIT 1
+            """,
+            (document_id, psycopg2.Binary(contents)),
         )
-        VALUES(%s, %s, %s, %s)
-        RETURNING id
-        """,
-            (document_id, psycopg2.Binary(contents), datetime.now(), page),
+        existing = cur.fetchone()
+        if existing:
+            image_id, page, text = existing
+            if text is not None:
+                return {"image_id": image_id, "result": text.split()}
+        else:
+            cur.execute(
+                """
+                SELECT GREATEST(%s, COALESCE(MAX(page_number), -1) + 1)
+                FROM document_images WHERE document_id = %s
+                """,
+                (page, document_id),
+            )
+            page = cur.fetchone()[0]
+            cur.execute(
+                """
+                INSERT INTO document_images(document_id, image_url, created_at, page_number)
+                VALUES (%s, %s, %s, %s) RETURNING id
+                """,
+                (document_id, psycopg2.Binary(contents), datetime.now(), page),
+            )
+            image_id = cur.fetchone()[0]
+
+        img = cv2.imdecode(np.frombuffer(contents, np.uint8), cv2.IMREAD_COLOR)
+        result = extract(img)
+        cur.execute(
+            """
+            INSERT INTO extracted_texts(document_id, page_number, extracted_text)
+            VALUES (%s, %s, %s)
+            """,
+            (document_id, page, " ".join(result["result"])),
         )
 
-        image_id = cur.fetchone()[0]
-    nparr = np.frombuffer(contents, np.uint8)
-    img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-
-    result = extract(img)
     return {**result, "image_id": image_id}
 
 
-###Delete image
+class PageText(BaseModel):
+    text: str
+
+
+def lock_image_page(cur, image_id: int, user_id: int):
+    cur.execute(
+        """
+        SELECT di.document_id, di.page_number
+        FROM document_images di JOIN documents d ON d.id = di.document_id
+        WHERE di.id = %s AND d.user_id = %s
+        FOR UPDATE OF di
+        """,
+        (image_id, user_id),
+    )
+    page = cur.fetchone()
+    if page is None:
+        raise HTTPException(status_code=404, detail="Image not found")
+    return page
+
+
+@app.put("/images/{image_id}/text")
+async def update_text(image_id: int, user_id: int, body: PageText):
+    if not body.text.strip():
+        raise HTTPException(status_code=422, detail="Text cannot be empty")
+
+    with transaction() as cur:
+        page = lock_image_page(cur, image_id, user_id)
+        cur.execute(
+            """
+            UPDATE extracted_texts SET extracted_text = %s
+            WHERE document_id = %s AND page_number = %s
+            """,
+            (body.text, *page),
+        )
+        if cur.rowcount == 0:
+            cur.execute(
+                """
+                INSERT INTO extracted_texts(document_id, page_number, extracted_text)
+                VALUES (%s, %s, %s)
+                """,
+                (*page, body.text),
+            )
+    return {"text": body.text, "result": body.text.split()}
+
+
+@app.delete("/images/{image_id}/text")
+async def delete_text(image_id: int, user_id: int):
+    with transaction() as cur:
+        page = lock_image_page(cur, image_id, user_id)
+        cur.execute(
+            "DELETE FROM extracted_texts WHERE document_id = %s AND page_number = %s",
+            page,
+        )
+    return {"text": "", "result": []}
+
+
 @app.delete("/delete-image/{image_id}")
 async def delete_image(image_id: int):
     with transaction() as cur:
+        # A legacy page may have several identical copies behind one preview.
         cur.execute(
-            "DELETE FROM document_images WHERE id = %s RETURNING id",
+            """
+            DELETE FROM document_images di USING document_images target
+            WHERE target.id = %s AND di.document_id = target.document_id
+              AND di.page_number IS NOT DISTINCT FROM target.page_number
+              AND di.image_url = target.image_url
+            RETURNING di.document_id, di.page_number
+            """,
             (image_id,),
         )
-        deleted_img = cur.fetchone()
-        if deleted_img is None:
+        deleted = cur.fetchone()
+        if deleted is None:
             raise HTTPException(status_code=404, detail="Image not found")
-
-    return {"message": "Image deleted", "id": deleted_img[0]}
+        cur.execute(
+            """
+            DELETE FROM extracted_texts et
+            WHERE et.document_id = %s AND et.page_number = %s
+              AND NOT EXISTS (
+                  SELECT 1 FROM document_images di
+                  WHERE di.document_id = et.document_id AND di.page_number = et.page_number
+              )
+            """,
+            deleted,
+        )
+    return {"message": "Image deleted", "id": image_id}
 
 
 ####Register
@@ -214,38 +318,25 @@ async def get_documents(user_id: int):
                 d.title,
                 d.last_opened,
 
-                COALESCE(
-                    (
-                        SELECT json_agg(
-                            json_build_object(
-                                'id', di.id,
-                                'data', encode(di.image_url::bytea, 'base64')
-                            )
-                            ORDER BY di.page_number, di.id
-                        )
-                        FROM document_images AS di
-                        WHERE di.document_id = d.id
-                    ),
-                    '[]'::json
-                ) AS images,
-
-                COALESCE(
-                    (
-                        SELECT json_agg(
-                            json_build_object(
-                                'page_number', et.page_number,
-                                'text', et.extracted_text
-                            )
-                            ORDER BY et.page_number, et.id
-                        )
-                        FROM extracted_texts AS et
-                        WHERE et.document_id = d.id
-                    ),
-                    '[]'::json
-                ) AS extracted_text,
-
-                '[]'::json AS flashcard_words
-
+                (
+                    SELECT json_agg(
+                        json_build_object(
+                            'id', di.id,
+                            'data', encode(di.image_url, 'base64'),
+                            'text', COALESCE((
+                                SELECT et.extracted_text FROM extracted_texts et
+                                WHERE et.document_id = d.id AND et.page_number = di.page_number
+                                ORDER BY et.id DESC LIMIT 1
+                            ), '')
+                        ) ORDER BY di.page_number, di.id
+                    )
+                    FROM (
+                        SELECT MIN(id) AS id, page_number, image_url::bytea AS image_url
+                        FROM document_images
+                        WHERE document_id = d.id
+                        GROUP BY page_number, image_url::bytea
+                    ) AS di
+                ) AS pages
             FROM documents AS d
             WHERE d.user_id = %s
             ORDER BY d.last_opened DESC;
@@ -260,9 +351,9 @@ async def get_documents(user_id: int):
             "user_id": row[1],
             "title": row[2],
             "last_opened": row[3],
-            "images": [image_preview(image) for image in row[4]],
-            "extracted_text": row[5],
-            "flashcard_words": row[6],
+            "images": [image_preview(image) for image in row[4] or []],
+            "extracted_text": [page["text"].split() for page in row[4] or []],
+            "flashcard_words": [],
         }
         for row in doc_rows
     ]

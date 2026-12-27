@@ -27,6 +27,16 @@ watch(
 
 const documents = computed(() => store.documents);
 
+const previewText = (pages) => {
+  const page = pages.find((item) => item?.length || item?.text?.trim());
+  const text = Array.isArray(page) ? page.slice(0, 400).join(" ") : page?.text ?? page ?? "";
+  // Remove OCR token spacing around Chinese characters, preserving Latin word breaks.
+  return text
+    .replace(/\s+/gu, " ")
+    .replace(/([\p{Script=Han}，。！？、；：、“‘（]) +(?=[\p{Script=Han}，。！？、；：”’）])/gu, "$1")
+    .trim();
+};
+
 const formatLastOpened = (value) => {
   if (!value) return "";
 
@@ -102,17 +112,16 @@ const deleteDoc = async (document) => {
     <div class="document-div">
       <div
         class="doc"
-        v-for="(document, index) in documents"
+        v-for="document in documents"
+        :key="document.id"
         @click="openDocument(document.id)"
       >
         <div class="preview">
-          <button
-            v-for="(page, pageIndex) in document.extracted_text"
-            :key="page.id ?? page.page_number ?? pageIndex"
-            class="extracted-text"
-          >
-            {{ page.text ?? page }}
-          </button>
+          <p class="excerpt" lang="zh">{{ previewText(document.extracted_text) }}</p>
+          <span class="empty-preview">No text yet</span>
+          <span v-if="document.images.length" class="page-count">
+            {{ document.images.length }} {{ document.images.length === 1 ? "page" : "pages" }}
+          </span>
         </div>
         <div class="bottom">
           <div class="text">
@@ -149,8 +158,8 @@ const deleteDoc = async (document) => {
 <style scoped>
 .create,
 .docs {
-  width: 80%;
-  margin-left: 17%;
+  width: min(100% - 32px, 960px);
+  margin-inline: auto;
   margin-top: 20px;
 }
 
@@ -193,7 +202,7 @@ const deleteDoc = async (document) => {
 }
 
 .docs {
-  margin-top: 60px;
+  margin-block: clamp(28px, 5vw, 60px) 32px;
 }
 
 .load-error {
@@ -205,10 +214,9 @@ const deleteDoc = async (document) => {
 .document-div {
   margin-top: 20px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
   gap: 20px;
-  width: 90%;
-  max-width: 920px;
+
 }
 
 .doc {
@@ -235,51 +243,51 @@ const deleteDoc = async (document) => {
 }
 
 .text {
+  min-width: 0;
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
 }
 
 .doc-title {
-  width: 150px;
+  width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .preview {
+  --lines: 8;
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
+  margin: 12px 12px 0;
   height: 270px;
-  width: 90%;
-  box-sizing: border-box;
-  margin-left: 5%;
-  margin-top: 5%;
-  padding: 8px;
-  overflow: hidden;
   border-radius: 8px;
-  background: #f8fafc;
+  background: #f5f8fc;
+  color: #26364e;
 }
 
-.extracted-text {
-  padding: 5px;
-  text-align: center;
-  margin-left: 5px;
-  margin-top: 5px;
-  font-size: 9px;
-  line-height: 1.4;
-  cursor: pointer;
-  color: #334155;
-  background-color: #e9eef7;
-  border: none;
-  border-radius: 6px;
-  transition:
-    background-color 0.18s ease,
-    color 0.18s ease;
+.excerpt {
+  font-size: 16px;
+  line-height: 1.65;
+  line-break: strict;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines);
+  overflow: hidden;
 }
 
-.extracted-text:hover {
-  color: #1d4ed8;
-  background-color: #dbeafe;
+.empty-preview, .page-count {
+  color: #596d87;
+  font-size: 13px;
 }
+
+.empty-preview { margin: auto; }
+.excerpt:not(:empty) + .empty-preview { display: none; }
+.page-count { margin-top: auto; padding-top: 8px; }
 
 .bottom {
   width: 90%;
@@ -308,8 +316,9 @@ const deleteDoc = async (document) => {
 }
 
 .opt {
-  height: 35px;
-  width: 35px;
+  height: 44px;
+  width: 44px;
+  flex-shrink: 0;
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -328,5 +337,13 @@ const deleteDoc = async (document) => {
 .opt:hover {
   background: #fee2e2;
   color: #b91c1c;
+}
+
+@media (max-width: 600px) {
+  .createnew { width: 100%; height: 92px; }
+  .createnew p { font-size: 64px; }
+  .document-div { gap: 12px; }
+  .doc { min-height: 0; }
+  .preview { --lines: 4; height: 162px; }
 }
 </style>

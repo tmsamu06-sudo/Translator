@@ -241,7 +241,8 @@ onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
       </button>
     </div>
     <div class="bottom">
-      <p>Use arrow buttons to navigate</p>
+      <button @click="changeIndex('neg')" :disabled="!currentWordIndex">Previous</button>
+      <button @click="changeIndex('pos')" :disabled="currentWordIndex + 1 >= getCurrentList().length">Next</button>
     </div>
   </div>
   <div v-else class="content empty-state">
@@ -260,8 +261,9 @@ onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
   flex-direction: column;
   align-items: center;
   width: 100%;
-  height: 100%;
-  overflow: hidden;
+  min-height: calc(100dvh - 60px);
+  padding: 0 16px;
+  text-align: center;
 }
 
 .top {
@@ -271,11 +273,12 @@ onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
   margin-top: 20px;
   flex-wrap: wrap;
   gap: 15px;
-  padding: 0 20px;
+  max-width: 960px;
+  align-items: center;
 }
 
 .remaining {
-  margin-top: 10px;
+  margin: 0;
 }
 
 h1 {
@@ -293,10 +296,11 @@ h1 {
 
 .filterbutton {
   padding: 5px 10px;
+  min-height: 40px;
   border: none;
   outline: none;
   cursor: pointer;
-  transition: 0.2s ease;
+  transition: background-color 0.2s ease;
   background: none;
   border-radius: 5px;
 }
@@ -313,19 +317,20 @@ h1 {
   display: flex;
   justify-content: center;
   align-items: center;
-  height: 60vh;
-  margin-top: 30px;
+  margin-top: 10px;
   perspective: 2000px;
   padding: 20px 0px;
 }
 
 .card {
   position: relative;
-  width: 50%;
-  height: 100%;
+  width: min(100%, 760px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: clamp(230px, 100dvh - 330px, 560px);
   cursor: pointer;
   transform-style: preserve-3d;
-  transition: 0.6s ease;
+  transition: transform 0.6s ease;
   border-radius: 12px;
   box-shadow: 0px 5px 20px rgba(0, 0, 0, 0.25);
 }
@@ -336,11 +341,10 @@ h1 {
 
 .front,
 .back {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding-block: 16px;
   border-radius: 12px;
   background: white;
   display: flex;
@@ -395,9 +399,9 @@ hr {
 
 .progress {
   display: flex;
-  margin-top: 60px;
-  gap: 30px;
-  flex-wrap: wrap;
+  width: min(100%, 660px);
+  margin-top: 12px;
+  gap: 12px;
   justify-content: center;
 }
 
@@ -411,9 +415,9 @@ hr {
   border-radius: 8px;
   font-size: 16px;
   font-weight: 500;
-  width: 200px;
+  width: 100%;
   height: 50px;
-  transition: 0.2s ease;
+  transition: background-color 0.2s ease;
   gap: 8px;
 }
 
@@ -448,22 +452,33 @@ svg {
 }
 
 .bottom {
-  margin-top: 30px;
-  opacity: 0.5;
+  margin-top: 12px;
+  color: #64748b;
   margin-bottom: 20px;
 }
 
-@media (max-width: 768px) {
-  .card {
-    width: 90%;
-  }
+.progress > * { flex: 1; }
 
-  .progress {
-    gap: 15px;
-  }
-
-  .progress button {
-    width: 160px;
-  }
+@media (max-width: 620px) {
+  .top { justify-content: space-between; gap: 10px; }
+  h1 { font-size: 24px; }
+  .filter-group { width: 100%; }
+  .filterbutton { flex: 1 1 auto; padding-inline: 4px; }
+  .progress { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .center { grid-column: 1 / -1; grid-row: 2; }
+  .progress button { font-size: 14px; gap: 4px; min-height: 44px; height: auto; }
+  .card { min-height: clamp(210px, 100dvh - 424px, 420px); }
+  .example { padding: 0; margin: 12px; }
+  .bottom { margin-block: 12px; }
 }
+
+.bottom button {
+  min-height: 44px;
+  padding: 0 20px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 16px;
+}
+.bottom button:disabled { cursor: default; }
 </style>

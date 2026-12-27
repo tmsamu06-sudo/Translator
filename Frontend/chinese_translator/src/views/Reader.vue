@@ -24,6 +24,12 @@ watch(
   doc,
   async (document) => {
     if (document) {
+      store.activeDocumentId = document.id;
+      title.value = document.title;
+      editMode.value = false;
+      saveError.value = "";
+      activeIndex.value = 0;
+      activeBtnIndex.value = null;
       try {
         const response = await axios.put(
           `http://127.0.0.1:8000/update-last-opened/${document.id}`,
@@ -36,10 +42,6 @@ watch(
         console.error(error.message);
       }
 
-      store.activeDocumentId = document.id;
-      title.value = document.title;
-      editMode.value = false;
-      saveError.value = "";
     } else if (store.documentsLoaded) {
       router.replace("/");
     }
@@ -47,46 +49,51 @@ watch(
   { immediate: true },
 );
 
-const getPicture = (e) => {
-  const uploaded_file = e.target.files[0];
+const pendingPreview = ref("");
+const imageError = ref("");
+const deleting = ref(false);
 
-  if (uploaded_file != null && doc.value) {
-    const url = URL.createObjectURL(uploaded_file);
-    const document = doc.value;
-    const image = { id: null, url };
-    const page = document.images.push(image) - 1;
+const getPicture = async (event) => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  const document = doc.value;
+  if (!file || !document || pendingPreview.value || deleting.value) return;
 
-    sendFile(uploaded_file, document, page);
-  }
-
-  e.target.value = "";
-};
-
-const sendFile = async (file, document, page) => {
+  imageError.value = "";
+  const url = URL.createObjectURL(file);
+  pendingPreview.value = url;
   const formData = new FormData();
-
   formData.append("file", file);
 
   try {
-    const response = await axios.post(
+    const { data } = await axios.post(
       `http://127.0.0.1:8000/file-upload/${document.id}`,
       formData,
-      {
-        params: { page },
-        headers: {
-          "Content-Type": "multipart/form-data",
-        },
-      },
+      { params: { page: document.images.length } },
     );
-
-    document.images[page].id = response.data.image_id;
-    document.extracted_text[page] = response.data.result;
+    let index = document.images.findIndex(
+      (image) => image.id === data.image_id,
+    );
+    if (index === -1) {
+      index = document.images.push({ id: data.image_id, url }) - 1;
+    }
+    if (!document.extracted_text[index]?.length) {
+      document.extracted_text[index] = data.result;
+      document.images[index].text = data.result.join(" ");
+    }
+    if (doc.value === document) addActive(index);
   } catch (error) {
-    console.log(error.message);
+    imageError.value = "Upload failed. Please try again.";
+    console.error(error);
+  } finally {
+    if (!document.images.some((image) => image.url === url))
+      URL.revokeObjectURL(url);
+    pendingPreview.value = "";
   }
 };
 
 const addActive = (index) => {
+  if (editMode.value) return;
   activeIndex.value = index;
   activeBtnIndex.value = null;
 };
@@ -115,24 +122,33 @@ const setActiveBtn = (index) => {
 const editText = () => {
   editingPage.value = activeIndex.value;
   const page = doc.value.extracted_text[editingPage.value];
-  originalText = Array.isArray(page) ? page.join(" ") : (page?.text ?? "");
+  originalText = doc.value.images[editingPage.value]?.text ?? page?.join(" ") ?? "";
+  activeBtnIndex.value = null;
   editableText.value = originalText;
   editMode.value = true;
 };
 
-const saveText = async () => {
+const saveText = async (remove = false) => {
   if (saving.value) return;
   const document = doc.value;
   const newTitle = title.value.trim();
-  if (!newTitle) {
+  if (!remove && !newTitle) {
     saveError.value = "Title cannot be empty.";
+    return;
+  }
+
+  const index = editingPage.value;
+  const image = document.images[index];
+  const text = remove ? "" : editableText.value;
+  const changed = image && text !== originalText;
+  if (changed && !text.trim() && !window.confirm("Delete this page’s text? The image will stay.")) {
     return;
   }
 
   saving.value = true;
   saveError.value = "";
   try {
-    if (newTitle !== document.title) {
+    if (!remove && newTitle !== document.title) {
       const response = await axios.put(
         `http://127.0.0.1:8000/edit-title/${document.id}`,
         null,
@@ -141,19 +157,27 @@ const saveText = async () => {
       document.title = response.data.title;
     }
 
-    if (doc.value !== document) return;
-
-    title.value = document.title;
-
-    if (editableText.value && editableText.value !== originalText) {
-      document.extracted_text[editingPage.value] =
-        editableText.value.split(" ");
+    if (changed) {
+      const url = `http://127.0.0.1:8000/images/${image.id}/text`;
+      const config = { params: { user_id: store.user.id } };
+      const { data } = text.trim()
+        ? await axios.put(url, { text }, config)
+        : await axios.delete(url, config);
+      image.text = data.text;
+      document.extracted_text[index] = data.result;
     }
 
+    if (doc.value !== document) return;
+    if (remove && title.value !== document.title) {
+      originalText = "";
+      editableText.value = "";
+      return;
+    }
+    title.value = document.title;
     editMode.value = false;
   } catch {
     if (doc.value === document)
-      saveError.value = "Could not save title. Try again.";
+      saveError.value = "Could not save changes. Try again.";
   } finally {
     saving.value = false;
   }
@@ -170,15 +194,27 @@ const addToFlashcards = () => {
 };
 
 const removeImgWithText = async (index) => {
+  const document = doc.value;
+  const image = document.images[index];
+  if (deleting.value || pendingPreview.value) return;
+
+  deleting.value = true;
+  imageError.value = "";
+
   try {
-    await axios.delete(
-      `http://127.0.0.1:8000/delete-image/${doc.value.images[index].id}`,
-    );
+    await axios.delete(`http://127.0.0.1:8000/delete-image/${image.id}`);
+    document.images.splice(index, 1);
+    document.extracted_text.splice(index, 1);
+    if (image.url.startsWith("blob:")) URL.revokeObjectURL(image.url);
+    if (doc.value === document) {
+      const next = activeIndex.value - Number(index < activeIndex.value);
+      addActive(Math.max(0, Math.min(next, document.images.length - 1)));
+    }
   } catch (error) {
-    console.log(error.message);
+    imageError.value = "Could not delete image. Please try again.";
+    console.error(error);
   } finally {
-    doc.value.images.splice(index, 1);
-    doc.value.extracted_text.splice(index, 1);
+    deleting.value = false;
   }
 };
 </script>
@@ -194,7 +230,12 @@ const removeImgWithText = async (index) => {
         @click="addActive(index)"
       >
         <img :src="image.url" :alt="`Page ${index + 1}`" />
-        <button class="delete" @click="removeImgWithText(index)">
+        <button
+          class="delete"
+          :disabled="!!pendingPreview || deleting || editMode"
+          aria-label="Delete image"
+          @click.stop="removeImgWithText(index)"
+        >
           <svg
             xmlns="http://www.w3.org/2000/svg"
             width="24"
@@ -228,7 +269,15 @@ const removeImgWithText = async (index) => {
               />
             </g>
           </svg>
-          <span class="upload-text">Click to upload image</span>
+          <img
+            v-if="pendingPreview"
+            class="pending"
+            :src="pendingPreview"
+            alt=""
+          />
+          <span class="upload-text" role="status">{{
+            pendingPreview ? "Processing…" : "Upload image"
+          }}</span>
         </div>
       </label>
       <input
@@ -236,11 +285,12 @@ const removeImgWithText = async (index) => {
         name=""
         id="file_upload"
         accept="image/*"
+        :disabled="!!pendingPreview || deleting || editMode"
         @change="getPicture"
       />
     </div>
     <div class="center">
-      <div class="arrows">
+      <div v-if="!editMode" class="arrows">
         <svg
           class="left-btn arrow"
           fill="none"
@@ -286,10 +336,11 @@ const removeImgWithText = async (index) => {
           v-model="title"
           :disabled="saving"
           aria-label="Document title"
-          @keydown.enter.prevent="saveText"
+          @keydown.enter.prevent="saveText()"
         />
         <button
           class="editbutton textbtn"
+          :disabled="!!pendingPreview || deleting"
           @click="editText"
           v-if="editMode == false"
         >
@@ -314,7 +365,7 @@ const removeImgWithText = async (index) => {
           v-else
           class="savebutton textbtn"
           :disabled="saving"
-          @click="saveText"
+          @click="saveText()"
         >
           <svg
             class="w-4 h-4"
@@ -332,6 +383,7 @@ const removeImgWithText = async (index) => {
           Save
         </button>
       </div>
+      <p v-if="imageError" role="alert">{{ imageError }}</p>
       <p v-if="saveError" role="alert">{{ saveError }}</p>
       <div v-if="doc.extracted_text.length && editMode == false">
         <div
@@ -350,12 +402,21 @@ const removeImgWithText = async (index) => {
           </button>
         </div>
       </div>
-      <div class="edit" v-if="editMode == true">
+      <div class="edit" v-if="editMode && doc.images[editingPage]">
         <textarea
           :disabled="saving"
+          aria-label="Page text"
           v-model="editableText"
           class="text-edit"
         ></textarea>
+        <button
+          v-if="originalText"
+          class="delete-text"
+          :disabled="saving"
+          @click="saveText(true)"
+        >
+          Delete text
+        </button>
       </div>
     </div>
     <div class="right">
@@ -379,7 +440,7 @@ const removeImgWithText = async (index) => {
           </svg>
           <span>Select a word to see details</span>
         </div>
-        <div v-else>
+        <div v-else class="details">
           <div class="top-text">
             <h1 class="hanzi">
               {{ doc.extracted_text[activeIndex][activeBtnIndex] }}
@@ -418,8 +479,14 @@ const removeImgWithText = async (index) => {
 }
 .content {
   display: grid;
-  grid-template-columns: 15% 66% 19%;
+  grid-template-columns: clamp(190px, 15%, 300px) minmax(0, 1fr) clamp(
+      220px,
+      19%,
+      360px
+    );
+  grid-template-rows: minmax(0, 1fr);
   height: calc(100vh - 60px);
+  height: calc(100dvh - 60px);
 }
 
 .left {
@@ -434,17 +501,33 @@ const removeImgWithText = async (index) => {
 }
 
 .image-upload {
+  position: relative;
   border: 2px dashed rgba(110, 110, 110, 0.3);
   width: 80%;
   height: 160px;
   border-radius: 12px;
-  transition: 0.15s ease;
+  transition: border-color 0.15s ease;
   cursor: pointer;
   display: grid;
   place-items: center;
   padding: 5px;
   margin-left: 10%;
   margin-top: 20px;
+}
+
+.image-upload:has(.pending) svg {
+  visibility: hidden;
+}
+.pending {
+  position: absolute;
+  inset: 4%;
+  width: 92%;
+  height: 66%;
+  object-fit: contain;
+}
+.delete:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .image-upload:hover {
@@ -467,7 +550,7 @@ svg {
 }
 
 .upload-text {
-  margin-top: -50px;
+  text-align: center;
   font-size: 14px;
   color: oklch(71.547% 0.00008 271.152);
 }
@@ -521,20 +604,23 @@ svg {
 .center {
   border-left: 1px solid rgba(110, 110, 110, 0.3);
   border-right: 1px solid rgba(110, 110, 110, 0.3);
-  height: 100%;
+  overflow: auto;
+  padding: clamp(20px, 5vh, 60px) clamp(52px, 6vw, 150px);
   position: relative;
 }
 
 .center .top {
   display: flex;
   justify-content: space-between;
-  margin-top: 60px;
-  margin-inline: 150px;
+  gap: 12px;
+  align-items: center;
 }
 
 .title {
   font-weight: 600;
-  font-size: 28px;
+  font-size: clamp(20px, 3vw, 28px);
+  overflow-wrap: anywhere;
+  min-width: 0;
   padding: 5px;
 }
 
@@ -546,7 +632,8 @@ svg {
 .textbtn {
   display: flex;
   align-items: center;
-  width: 80px;
+  flex: 0 0 80px;
+  min-height: 44px;
   justify-content: space-evenly;
   cursor: pointer;
   border: none;
@@ -580,8 +667,6 @@ svg {
 }
 
 .extracted-text {
-  width: 74%;
-  margin-left: 13%;
   margin-top: 3%;
   display: none;
 }
@@ -617,6 +702,7 @@ svg {
   justify-content: space-between;
   align-items: center;
   position: absolute;
+  left: 0;
   top: 50%;
   pointer-events: none;
 }
@@ -626,9 +712,10 @@ svg {
 }
 
 .arrow {
-  width: 30px;
+  width: 44px;
+  padding: 8px;
   cursor: pointer;
-  margin: 0px 10px;
+  margin: 0;
   transition: 0.2s ease;
 }
 
@@ -640,12 +727,25 @@ svg {
   transform: rotate(180deg);
 }
 
+.delete-text {
+  display: block;
+  margin: 8px 0;
+  padding: 10px 14px;
+  color: #b91c1c;
+  background: #fff;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 15px;
+}
+
+.delete-text:hover { background: #fef2f2; }
+
 .text-edit {
   resize: none;
-  width: 72%;
-  margin-left: 13.5%;
+  width: 100%;
   margin-top: 3%;
-  height: 500px;
+  height: clamp(180px, 50dvh, 500px);
   padding: 20px;
   font-size: 16px;
   border-radius: 12px;
@@ -655,6 +755,9 @@ svg {
 }
 
 .title-edit {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
   resize: none;
   border: 2px solid oklch(62.248% 0.19971 255.484);
   outline: none;
@@ -684,13 +787,15 @@ svg {
 .right-content {
   width: 80%;
   margin-left: 10%;
-  height: 100%;
-  position: relative;
-  overflow: hidden;
+  min-height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  padding-block: 20px;
 }
 
 .top-text {
-  height: 100px;
+  min-height: 80px;
   font-size: 20px;
 }
 
@@ -700,7 +805,7 @@ svg {
 
 .meaning,
 .example-sentence {
-  height: 70px;
+  min-height: 64px;
   margin-top: 25px;
 }
 
@@ -722,11 +827,134 @@ hr {
   font-weight: 600;
   transition: 0.2s ease;
   border-radius: 12px;
-  position: absolute;
-  top: 90%;
 }
 
 .down button:hover {
   background: oklch(48.678% 0.21299 262.695);
+}
+
+.content.loading-state {
+  display: flex;
+}
+
+.right {
+  overflow: auto;
+}
+.details {
+  display: flex;
+  flex-direction: column;
+}
+.down {
+  margin-top: auto;
+}
+.no-word {
+  text-align: center;
+}
+.extracted-text button {
+  max-width: calc(100% - 5px);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 960px) {
+  .content {
+    grid-template-columns: minmax(0, 1fr) 220px;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .left {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 18px 20px 12px;
+    border-bottom: 1px solid #ddd;
+  }
+
+  .preview-text {
+    display: none;
+  }
+  .left label,
+  .image_preview {
+    flex: 0 0 128px;
+  }
+  .left label {
+    order: -1;
+  }
+  .image-upload,
+  .image_preview {
+    width: 100%;
+    height: 96px;
+    margin: 0;
+  }
+  .image-upload svg {
+    width: 36px;
+    margin: 0;
+  }
+  .delete {
+    right: -10px;
+    top: -12px;
+  }
+  .center {
+    border-left: none;
+  }
+  .extracted-text button {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}
+
+@media (max-width: 700px), (max-height: 520px) and (max-width: 960px) {
+  .content {
+    display: block;
+    height: auto;
+    min-height: calc(100dvh - 60px);
+  }
+
+  .center {
+    padding: 16px;
+    border-right: none;
+    border-bottom: 1px solid #ddd;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .arrows {
+    position: static;
+    order: 1;
+    margin-top: 8px;
+  }
+
+  .extracted-text {
+    max-height: 40dvh;
+    overflow-y: auto;
+  }
+
+  .right-content {
+    width: auto;
+    margin: 0 16px;
+  }
+  .no-word {
+    flex-direction: row;
+    gap: 8px;
+  }
+  .no-word svg {
+    margin: 0;
+    width: 28px;
+  }
+  .no-word span,
+  .hanzi {
+    margin: 0;
+  }
+  .top-text,
+  .meaning,
+  .example-sentence {
+    min-height: 0;
+    margin: 0;
+    padding-bottom: 12px;
+  }
+  .meaning,
+  .example-sentence {
+    padding-top: 12px;
+  }
 }
 </style>

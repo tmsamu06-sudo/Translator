@@ -112,7 +112,8 @@ a:hover {
 }
 
 .right {
-  margin-right: 20px;
+  min-width: 0;
+  margin: 0 20px;
 }
 
 .profile {
@@ -131,6 +132,31 @@ a:hover {
 }
 
 .name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   margin-right: 10px;
+}
+
+.left, .profile-picture {
+  flex-shrink: 0;
+}
+
+a, .disabled-link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+@media (max-width: 600px) {
+  .name { display: none; }
+  .left { margin-left: 12px; gap: 6px; }
+  .right { margin: 0 12px; }
+  li { margin-left: 12px; font-size: 14px; }
+}
+
+@media (max-width: 360px) {
+  .logo-text { display: none; }
 }
 </style>

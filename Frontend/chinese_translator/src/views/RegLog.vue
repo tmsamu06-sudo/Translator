@@ -239,7 +239,9 @@ const login = async () => {
 <style scoped>
 .content {
   width: 100%;
-  height: 100vh;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 20px 16px;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -252,7 +254,7 @@ const login = async () => {
   height: 60px;
   display: grid;
   place-items: center;
-  justify-self: center;
+  margin-inline: auto;
   color: white;
   border-radius: 12px;
   font-size: 28px;
@@ -261,18 +263,20 @@ const login = async () => {
 
 h1,
 p {
-  justify-self: center;
+  text-align: center;
   margin-top: 20px;
 }
 
 h1 {
   font-weight: 500;
+  font-size: clamp(24px, 6vw, 32px);
 }
 
 .container {
   border: 1px solid oklch(0.928 0.006 264.531);
   border-radius: 12px;
-  padding: 15px 35px;
+  width: min(100%, 454px);
+  padding: 15px clamp(16px, 5vw, 35px);
   margin-top: 30px;
 }
 
@@ -282,7 +286,7 @@ form {
 }
 
 .container.register {
-  margin: 10px;
+  margin-top: 10px;
 }
 
 label {
@@ -300,7 +304,8 @@ label.invalid_label {
 input {
   margin-top: 10px;
   padding: 14px;
-  width: 382px;
+  width: 100%;
+  min-width: 0;
   border-radius: 8px;
   outline: none;
   border: 1px solid #ccc;
@@ -350,17 +355,22 @@ hr {
 .down-text {
   display: flex;
   justify-content: center;
-  padding: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 0;
 }
 
 .sign-btn {
   color: oklch(0.546 0.245 262.881);
   cursor: pointer;
-  margin-left: -5px;
+
 }
 
+.down-text p { margin: 0; }
+
 .register h1,
-p {
+.top-texts p {
   margin: 10px;
 }
 
