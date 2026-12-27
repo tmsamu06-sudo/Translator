@@ -29,8 +29,11 @@ const documents = computed(() => store.documents);
 
 const formatLastOpened = (value) => {
   if (!value) return "";
+
   const date = new Date(value);
+
   if (Number.isNaN(date.getTime())) return value;
+
   return date.toLocaleString("hu-HU", {
     year: "numeric",
     month: "numeric",

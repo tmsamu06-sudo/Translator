@@ -10,7 +10,11 @@ const route = useRoute();
 
 const doc = computed(() => store.getDocumentById(Number(route.params.id)));
 const activeIndex = ref(0);
-const editableText = ref([]);
+const editableText = ref("");
+const saving = ref(false);
+const saveError = ref("");
+const editingPage = ref(0);
+let originalText = "";
 const title = ref("");
 const editMode = ref(false);
 const activeBtnIndex = ref(null);
@@ -18,10 +22,24 @@ const previousActiveIndex = ref(0);
 
 watch(
   doc,
-  (document) => {
+  async (document) => {
     if (document) {
+      try {
+        const response = await axios.put(
+          `http://127.0.0.1:8000/update-last-opened/${document.id}`,
+          null,
+          { params: { user_id: store.user.id } },
+        );
+
+        document.last_opened = response.data.last_opened;
+      } catch (error) {
+        console.error(error.message);
+      }
+
       store.activeDocumentId = document.id;
       title.value = document.title;
+      editMode.value = false;
+      saveError.value = "";
     } else if (store.documentsLoaded) {
       router.replace("/");
     }
@@ -34,34 +52,35 @@ const getPicture = (e) => {
 
   if (uploaded_file != null && doc.value) {
     const url = URL.createObjectURL(uploaded_file);
-    doc.value.images.push(url);
+    const document = doc.value;
+    const image = { id: null, url };
+    const page = document.images.push(image) - 1;
 
-    sendFile(uploaded_file);
+    sendFile(uploaded_file, document, page);
   }
 
   e.target.value = "";
 };
 
-const sendFile = async (file) => {
+const sendFile = async (file, document, page) => {
   const formData = new FormData();
 
   formData.append("file", file);
 
   try {
     const response = await axios.post(
-      `http://127.0.0.1:8000/file-upload/${doc.value.id}`,
+      `http://127.0.0.1:8000/file-upload/${document.id}`,
       formData,
       {
-        params: {
-          page: doc.value.images.length - 1,
-        },
+        params: { page },
         headers: {
           "Content-Type": "multipart/form-data",
         },
       },
     );
 
-    doc.value.extracted_text.push(response.data.result);
+    document.images[page].id = response.data.image_id;
+    document.extracted_text[page] = response.data.result;
   } catch (error) {
     console.log(error.message);
   }
@@ -94,19 +113,49 @@ const setActiveBtn = (index) => {
 };
 
 const editText = () => {
-  editMode.value = !editMode.value;
-  editableText.value = doc.value.extracted_text[activeIndex.value].join(" ");
+  editingPage.value = activeIndex.value;
+  const page = doc.value.extracted_text[editingPage.value];
+  originalText = Array.isArray(page) ? page.join(" ") : (page?.text ?? "");
+  editableText.value = originalText;
+  editMode.value = true;
 };
 
-const saveText = () => {
-  editMode.value = !editMode.value;
-
-  if (editableText.value != "") {
-    doc.value.extracted_text[activeIndex.value] = editableText.value.split(" ");
+const saveText = async () => {
+  if (saving.value) return;
+  const document = doc.value;
+  const newTitle = title.value.trim();
+  if (!newTitle) {
+    saveError.value = "Title cannot be empty.";
+    return;
   }
 
-  if (title.value) {
-    doc.value.title = title.value.trim();
+  saving.value = true;
+  saveError.value = "";
+  try {
+    if (newTitle !== document.title) {
+      const response = await axios.put(
+        `http://127.0.0.1:8000/edit-title/${document.id}`,
+        null,
+        { params: { title: newTitle, user_id: store.user.id } },
+      );
+      document.title = response.data.title;
+    }
+
+    if (doc.value !== document) return;
+
+    title.value = document.title;
+
+    if (editableText.value && editableText.value !== originalText) {
+      document.extracted_text[editingPage.value] =
+        editableText.value.split(" ");
+    }
+
+    editMode.value = false;
+  } catch {
+    if (doc.value === document)
+      saveError.value = "Could not save title. Try again.";
+  } finally {
+    saving.value = false;
   }
 };
 
@@ -120,9 +169,17 @@ const addToFlashcards = () => {
   doc.value.flashcard_words.push(wordObject);
 };
 
-const removeImgWithText = (index) => {
-  doc.value.images.splice(index, 1);
-  doc.value.extracted_text.splice(index, 1);
+const removeImgWithText = async (index) => {
+  try {
+    await axios.delete(
+      `http://127.0.0.1:8000/delete-image/${doc.value.images[index].id}`,
+    );
+  } catch (error) {
+    console.log(error.message);
+  } finally {
+    doc.value.images.splice(index, 1);
+    doc.value.extracted_text.splice(index, 1);
+  }
 };
 </script>
 <template>
@@ -131,11 +188,12 @@ const removeImgWithText = (index) => {
       <p class="preview-text">Image Preview</p>
       <div
         v-for="(image, index) in doc.images"
+        :key="image.id ?? image.url"
         class="image_preview"
         :class="{ active: index === activeIndex }"
         @click="addActive(index)"
       >
-        <img :src="image" />
+        <img :src="image.url" :alt="`Page ${index + 1}`" />
         <button class="delete" @click="removeImgWithText(index)">
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -222,9 +280,14 @@ const removeImgWithText = (index) => {
         <h3 class="title" v-if="editMode == false">
           {{ title }}
         </h3>
-        <textarea v-else class="title-edit" v-model="title">{{
-          title
-        }}</textarea>
+        <input
+          v-else
+          class="title-edit"
+          v-model="title"
+          :disabled="saving"
+          aria-label="Document title"
+          @keydown.enter.prevent="saveText"
+        />
         <button
           class="editbutton textbtn"
           @click="editText"
@@ -247,7 +310,12 @@ const removeImgWithText = (index) => {
           </svg>
           Edit
         </button>
-        <button v-else class="savebutton textbtn" @click="saveText">
+        <button
+          v-else
+          class="savebutton textbtn"
+          :disabled="saving"
+          @click="saveText"
+        >
           <svg
             class="w-4 h-4"
             fill="none"
@@ -264,6 +332,7 @@ const removeImgWithText = (index) => {
           Save
         </button>
       </div>
+      <p v-if="saveError" role="alert">{{ saveError }}</p>
       <div v-if="doc.extracted_text.length && editMode == false">
         <div
           class="extracted-text"
@@ -282,7 +351,11 @@ const removeImgWithText = (index) => {
         </div>
       </div>
       <div class="edit" v-if="editMode == true">
-        <textarea v-model="editableText" class="text-edit"></textarea>
+        <textarea
+          :disabled="saving"
+          v-model="editableText"
+          class="text-edit"
+        ></textarea>
       </div>
     </div>
     <div class="right">
@@ -418,7 +491,7 @@ svg {
   width: 100%;
   height: 100%;
   pointer-events: none;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .delete {
