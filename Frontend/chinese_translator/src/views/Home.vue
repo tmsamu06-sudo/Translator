@@ -106,14 +106,33 @@ const openDocument = (index) => {
   router.push(`/documents/${index}`);
 };
 
-const deleteDoc = async (document) => {
+const deleteDialog = ref(null);
+const selectedDoc = ref(null);
+const deleting = ref(false);
+const deleteError = ref("");
+
+function confirmDelete(doc) {
+  selectedDoc.value = doc;
+  deleteError.value = "";
+  deleteDialog.value.showModal();
+}
+
+const deleteDoc = async () => {
+  const document = selectedDoc.value;
+  if (!document || deleting.value) return;
+  deleting.value = true;
+  deleteError.value = "";
   try {
     await axios.delete(`http://127.0.0.1:8000/delete-document/${document.id}`, {
       params: { user_id: store.user.id },
     });
     store.documents = store.documents.filter((item) => item.id !== document.id);
+    deleteDialog.value?.close();
   } catch (error) {
+    deleteError.value = "Could not delete this document. Please try again.";
     console.error("Could not delete document:", error);
+  } finally {
+    deleting.value = false;
   }
 };
 </script>
@@ -141,7 +160,7 @@ const deleteDoc = async (document) => {
           Open document <span aria-hidden="true">→</span>
         </button>
       </div>
-      <button class="delete" :aria-label="'Delete ' + featured.title" @click="deleteDoc(featured)">
+      <button class="delete" :aria-label="'Delete ' + featured.title" @click="confirmDelete(featured)">
         <svg aria-hidden="true"><use href="#delete-document" /></svg>
       </button>
     </article>
@@ -158,7 +177,7 @@ const deleteDoc = async (document) => {
           <span class="title">{{ doc.title }}</span>
           <span class="metadata">{{ formatLastOpened(doc.last_opened) }}</span>
         </button>
-        <button class="delete" :aria-label="'Delete ' + doc.title" @click="deleteDoc(doc)">
+        <button class="delete" :aria-label="'Delete ' + doc.title" @click="confirmDelete(doc)">
           <svg aria-hidden="true"><use href="#delete-document" /></svg>
         </button>
       </article>
@@ -166,6 +185,20 @@ const deleteDoc = async (document) => {
     <p v-else-if="!featured && !documentsLoadError" class="empty" role="status">
       {{ !store.documentsLoaded ? "Loading documents…" : query ? "No matching documents" : "No documents yet" }}
     </p>
+    <dialog ref="deleteDialog" aria-labelledby="delete-title" aria-describedby="delete-description"
+      @cancel="deleting && $event.preventDefault()" @close="selectedDoc = null">
+      <h2 id="delete-title">Delete document?</h2>
+      <p id="delete-description">
+        “<strong>{{ selectedDoc?.title }}</strong>” will be permanently deleted.
+      </p>
+      <p v-if="deleteError" role="alert">{{ deleteError }}</p>
+      <div class="actions">
+        <button autofocus :disabled="deleting" @click="deleteDialog.close()">Cancel</button>
+        <button class="confirm-delete" :disabled="deleting" @click="deleteDoc">
+          {{ deleting ? "Deleting…" : "Delete" }}
+        </button>
+      </div>
+    </dialog>
     <svg width="0" height="0" aria-hidden="true">
       <symbol id="delete-document" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6" />
@@ -398,6 +431,25 @@ input {
   color: #bd3445;
   background: #fff0f0;
 }
+
+dialog {
+  margin: auto;
+  width: min(400px, 92%);
+  padding: 26px;
+  border: none;
+  border-radius: 18px;
+  color: #152540;
+  box-shadow: 0 20px 60px #14274733;
+}
+
+dialog::backdrop { background: #10213e70; }
+dialog h2 { margin: 0 0 10px; font-size: 23px; }
+#delete-description { color: #52637b; overflow-wrap: anywhere; margin-bottom: 24px; }
+dialog .actions { justify-content: flex-end; }
+dialog button { padding: 12px 20px; background: #eef2f8; }
+dialog .confirm-delete { background: #d12d40; color: white; }
+dialog button:enabled:hover { filter: brightness(.94); }
+dialog button:disabled { opacity: .65; cursor: wait; }
 
 .empty {
   padding: 50px 0;
