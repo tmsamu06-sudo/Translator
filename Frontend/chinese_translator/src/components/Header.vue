@@ -132,13 +132,28 @@ a:hover {
 
 #profile-menu {
   position: fixed;
-  inset: 54px 20px auto auto;
+  inset: 60px 20px auto auto;
+  overflow: visible;
   margin: 0;
   padding: 6px;
   border: 1px solid #e1e9f5;
   border-radius: 13px;
   box-shadow: 0 10px 26px #1525401a;
   background: white;
+}
+
+#profile-menu::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  right: 10px;
+  width: 12px;
+  height: 12px;
+  background: white;
+  border-top: 1px solid #e1e9f5;
+  border-left: 1px solid #e1e9f5;
+  transform: rotate(45deg);
+  pointer-events: none;
 }
 
 .profile .logout {

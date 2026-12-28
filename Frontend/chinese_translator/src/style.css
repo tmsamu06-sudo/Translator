@@ -6,3 +6,18 @@
     ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
     "Segoe UI Symbol", "Noto Color Emoji";
 }
+
+input[type="search"] {
+  transition: border-color 0.15s ease;
+}
+
+input[type="search"]:focus {
+  outline: none;
+  border-color: #245cff;
+}
+
+@media (forced-colors: active) {
+  input[type="search"]:focus {
+    outline: 2px solid Highlight;
+  }
+}

@@ -46,11 +46,7 @@ const visibleDocs = computed(() => {
   if (!query.value) return orderedDocs.value;
 
   return orderedDocs.value.filter((doc) =>
-    doc.title.toLowerCase().includes(query.value) ||
-    doc.extracted_text.some((page) => {
-      const text = Array.isArray(page) ? page.join("") : page?.text ?? page;
-      return String(text ?? "").toLowerCase().includes(query.value);
-    }),
+    doc.title.toLowerCase().includes(query.value),
   );
 });
 
@@ -127,7 +123,7 @@ const deleteDoc = async (document) => {
     <div class="heading">
       <h1>Documents</h1>
       <div class="actions">
-        <input v-model="search" type="search" placeholder="Search documents" aria-label="Search documents" />
+        <input v-model="search" type="search" placeholder="Search by title" aria-label="Search by title" />
         <button class="new" @click="createNewDoc">＋ New document</button>
       </div>
     </div>
@@ -221,7 +217,7 @@ button {
   cursor: pointer;
 }
 
-button:focus-visible, input:focus-visible {
+button:focus-visible {
   outline: 3px solid #82b0ff;
   outline-offset: 3px;
 }

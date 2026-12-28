@@ -39,10 +39,13 @@ const visibleSets = computed(() => {
   if (!query) return sets.value;
 
   const matches = (text) => text?.toLowerCase().includes(query);
-  return sets.value.filter((set) =>
-    matches(set.title) || set.cards.some((card) =>
-      matches(card.word) || matches(card.pinyin) || matches(card.meaning),
-    ),
+  return sets.value.filter(
+    (set) =>
+      matches(set.title) ||
+      set.cards.some(
+        (card) =>
+          matches(card.word) || matches(card.pinyin) || matches(card.meaning),
+      ),
   );
 });
 
@@ -74,14 +77,18 @@ async function retry() {
       />
     </div>
 
-    <p v-if="!store.documentsLoaded" class="message" role="status">Loading vocabulary…</p>
+    <p v-if="!store.documentsLoaded" class="message" role="status">
+      Loading vocabulary…
+    </p>
     <p v-else-if="store.documentsLoadFailed" class="message" role="alert">
       Could not load vocabulary. <button @click="retry">Try again</button>
     </p>
     <p v-else-if="!sets.length" class="message">
       Add a word to flashcards while reading a document to start studying.
     </p>
-    <p v-else-if="!visibleSets.length" class="message" role="status">No matching sets or words.</p>
+    <p v-else-if="!visibleSets.length" class="message" role="status">
+      No matching sets or words.
+    </p>
 
     <template v-else>
       <section v-if="featured" class="featured">
@@ -110,7 +117,9 @@ async function retry() {
             :title="set.title"
           >
             <div class="cover">
-              <span class="badge">{{ set.total }} {{ set.total === 1 ? "card" : "cards" }}</span>
+              <span class="badge"
+                >{{ set.total }} {{ set.total === 1 ? "card" : "cards" }}</span
+              >
               <strong class="word" lang="zh">{{ set.preview.word }}</strong>
               <span class="pinyin">{{ set.preview.pinyin }}</span>
             </div>
@@ -119,9 +128,20 @@ async function retry() {
               <p class="summary">{{ set.known }} / {{ set.total }} known</p>
               <span aria-hidden="true">→</span>
             </div>
-            <div class="progress" role="img" :aria-label="set.counts" :title="set.counts">
-              <i class="known" :style="{ width: set.known / set.total * 100 + '%' }"></i>
-              <i class="learning" :style="{ width: set.learning / set.total * 100 + '%' }"></i>
+            <div
+              class="progress"
+              role="img"
+              :aria-label="set.counts"
+              :title="set.counts"
+            >
+              <i
+                class="known"
+                :style="{ width: (set.known / set.total) * 100 + '%' }"
+              ></i>
+              <i
+                class="learning"
+                :style="{ width: (set.learning / set.total) * 100 + '%' }"
+              ></i>
             </div>
           </RouterLink>
         </div>
@@ -140,13 +160,18 @@ async function retry() {
   color: #17253c;
 }
 
-.heading, .featured, .legend, .legend span, .review {
+.heading,
+.featured,
+.legend,
+.legend span,
+.review {
   display: flex;
   align-items: center;
   gap: 14px;
 }
 
-.heading, .featured {
+.heading,
+.featured {
   justify-content: space-between;
 }
 
@@ -218,7 +243,8 @@ input {
   opacity: 1;
 }
 
-.stack, .cover {
+.stack,
+.cover {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   place-items: center;
@@ -235,7 +261,9 @@ input {
   color: #1945a5;
   border-radius: 12px;
   transform: rotate(-5deg);
-  box-shadow: 9px 9px #a5c7ff, 18px 18px #578bea;
+  box-shadow:
+    9px 9px #a5c7ff,
+    18px 18px #578bea;
 }
 
 .other-sets h2 {
@@ -298,35 +326,80 @@ input {
   background: var(--new);
 }
 
-
-.heading { margin-bottom: 26px; }
-.heading > div, .intro, .set { min-width: 0; }
-a { color: inherit; text-decoration: none; }
-.review { width: fit-content; margin-top: 20px; }
-.review:hover { background: #edf3ff; }
-.set { transition: transform .18s ease, box-shadow .18s ease; }
+.heading {
+  margin-bottom: 26px;
+}
+.heading > div,
+.intro,
+.set {
+  min-width: 0;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+.review {
+  width: fit-content;
+  margin-top: 20px;
+}
+.review:hover {
+  background: #edf3ff;
+}
+.set {
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease;
+}
 .set:hover {
   transform: translateY(-3px);
   box-shadow: 0 10px 24px rgb(15 23 42 / 9%);
 }
 
-.title, .word, .pinyin {
+.title,
+.word,
+.pinyin {
   max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.title { font-size: 18px; }
-.featured .title { margin: 8px 0; font-size: 32px; }
-.counts { color: #dbe8ff; font-size: 14px; }
-.summary { color: #466088; margin-top: 4px; font-size: 13px; }
-.word, .pinyin { padding-inline: 8px; }
-.word { font-size: 38px; line-height: 1.15; }
-.pinyin { font-size: 14px; }
-.cover { padding-top: 18px; }
-.known { background: var(--known); }
-.learning { background: var(--learning); }
+.title {
+  font-size: 18px;
+}
+.featured .title {
+  margin: 8px 0;
+  font-size: 32px;
+}
+.counts {
+  color: #dbe8ff;
+  font-size: 14px;
+}
+.summary {
+  color: #466088;
+  margin-top: 4px;
+  font-size: 13px;
+}
+.word,
+.pinyin {
+  padding-inline: 8px;
+}
+.word {
+  font-size: 38px;
+  line-height: 1.15;
+}
+.pinyin {
+  font-size: 14px;
+}
+.cover {
+  padding-top: 18px;
+}
+.known {
+  background: var(--known);
+}
+.learning {
+  background: var(--learning);
+}
 .badge {
   position: absolute;
   top: 9px;
@@ -338,8 +411,18 @@ a { color: inherit; text-decoration: none; }
   background: #ffffffbf;
 }
 
-.message { padding: 40px 0; text-align: center; color: #466088; }
-.message button { color: #1945a5; cursor: pointer; background: none; border: 0; font: inherit; }
+.message {
+  padding: 40px 0;
+  text-align: center;
+  color: #466088;
+}
+.message button {
+  color: #1945a5;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  font: inherit;
+}
 
 @media (max-width: 820px) {
   .sets {
@@ -366,20 +449,40 @@ a { color: inherit; text-decoration: none; }
     font-size: 12px;
   }
 
-  .featured .title { font-size: 23px; }
-  .title, .pinyin {
+  .featured .title {
+    font-size: 23px;
+  }
+  .title,
+  .pinyin {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .stack .pinyin { padding-inline: 3px; }
-  .counts, .pinyin, .summary { font-size: 12px; }
-  .word { font-size: clamp(22px, 6vw, 30px); }
-  .title { font-size: 16px; }
-  .details { margin: 12px 2px; padding-right: 20px; }
-  .badge { font-size: 10px; top: 6px; right: 6px; }
+  .stack .pinyin {
+    padding-inline: 3px;
+  }
+  .counts,
+  .pinyin,
+  .summary {
+    font-size: 12px;
+  }
+  .word {
+    font-size: clamp(22px, 6vw, 30px);
+  }
+  .title {
+    font-size: 16px;
+  }
+  .details {
+    margin: 12px 2px;
+    padding-right: 20px;
+  }
+  .badge {
+    font-size: 10px;
+    top: 6px;
+    right: 6px;
+  }
 
   .review {
     padding: 10px;
@@ -390,7 +493,9 @@ a { color: inherit; text-decoration: none; }
     flex-basis: 33%;
     height: 100px;
     margin-right: 10px;
-    box-shadow: 5px 5px #a5c7ff, 10px 10px #578bea;
+    box-shadow:
+      5px 5px #a5c7ff,
+      10px 10px #578bea;
   }
 
   .sets {
@@ -408,6 +513,8 @@ a { color: inherit; text-decoration: none; }
 }
 
 @media (max-width: 360px) {
-  .sets { grid-template-columns: 1fr; }
+  .sets {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

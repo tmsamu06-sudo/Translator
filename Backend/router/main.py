@@ -618,4 +618,17 @@ async def edit_flashcard(flashcard_id: int, known: bool | None = Body(default=No
 
 @app.delete("/delete-flashcard/{flashcard_id}")
 async def delete_flashcard(flashcard_id: int):
-    pass
+    with transaction() as cur:
+        cur.execute(
+            "DELETE FROM flashcards WHERE id = %s RETURNING id",
+            (flashcard_id,),
+        )
+
+        deleted_flashcard = cur.fetchone()
+        if deleted_flashcard is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Flashcard not found",
+            )
+
+        return {"message": "Flashcard deleted", "id": deleted_flashcard[0]}

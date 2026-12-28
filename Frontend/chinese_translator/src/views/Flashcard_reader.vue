@@ -10,7 +10,7 @@ const route = useRoute();
 const doc = computed(() => store.getDocumentById(Number(route.params.id)));
 
 watch(
-  () => doc.value?.flashcard_words?.length ? doc.value.id : null,
+  () => (doc.value?.flashcard_words?.length ? doc.value.id : null),
   async (documentId) => {
     if (documentId == null) return;
     try {
@@ -20,7 +20,8 @@ watch(
         { params: { user_id: store.user.id } },
       );
       const document = store.getDocumentById(documentId);
-      if (document) document.flashcards_last_opened = data.flashcards_last_opened;
+      if (document)
+        document.flashcards_last_opened = data.flashcards_last_opened;
     } catch (error) {
       console.error("Could not save flashcard opening time:", error);
     }
@@ -33,6 +34,13 @@ const currentWordIndex = ref(0);
 const activeBtnIndex = ref(0);
 const options = ref(["All", "Still learning", "Known"]);
 const flipped = ref(false);
+const turning = ref(false);
+
+function trackTurn(event) {
+  if (event.propertyName === "transform") {
+    turning.value = event.type === "transitionrun";
+  }
+}
 
 const currentCard = computed(() => {
   if (!doc.value || !doc.value.flashcard_words) return null;
@@ -48,6 +56,10 @@ const currentCard = computed(() => {
     return list[currentWordIndex.value];
   }
   return null;
+});
+
+watch(currentCard, () => {
+  turning.value = false;
 });
 
 watch(
@@ -107,6 +119,8 @@ const changeIndex = (dir) => {
 };
 
 const handleKeydown = (e) => {
+  if (!currentCard.value || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === " " && e.target.closest("button, a")) return;
   if (
     e.key === "ArrowLeft" ||
     e.key === "ArrowRight" ||
@@ -129,6 +143,14 @@ const handleKeydown = (e) => {
     flipped.value = !flipped.value;
   }
 };
+
+const cards = computed(() => doc.value?.flashcard_words ?? []);
+const counts = computed(() => [
+  cards.value.length,
+  cards.value.filter((card) => card.known === false).length,
+  cards.value.filter((card) => card.known === true).length,
+]);
+const total = computed(() => getCurrentList().length);
 
 const stillLearning = async () => {
   if (!currentCard.value) return;
@@ -172,12 +194,16 @@ const setKnown = async () => {
 
 const shuffle = () => {
   const currentList = getCurrentList();
-  if (currentList.length === 0) return;
+  if (currentList.length < 2) return;
 
   const shuffled = [...currentList];
   for (let i = shuffled.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+
+  if (shuffled[0] === currentCard.value) {
+    [shuffled[0], shuffled[1]] = [shuffled[1], shuffled[0]];
   }
 
   if (activeBtnIndex.value === 0) {
@@ -191,394 +217,578 @@ const shuffle = () => {
   flipped.value = false;
 };
 
+const deleteFlashcard = async () => {
+  try {
+    await axios.delete(
+      `http://127.0.0.1:8000/delete-flashcard/${currentCard.value.id}`,
+    );
+
+    let doc_index = store.documents.indexOf(doc.value);
+    store.documents[doc_index].flashcard_words = store.documents[
+      doc_index
+    ].flashcard_words.filter((item) => item.id !== currentCard.value.id);
+  } catch (error) {
+    console.error("Could not delete flashcard:", error);
+  }
+};
+
 onMounted(() => window.addEventListener("keydown", handleKeydown));
 onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
 </script>
 
 <template>
-  <div v-if="!store.documentsLoaded" class="content empty-state">
-    Loading flashcards…
-  </div>
-  <div v-else-if="store.documentsLoadFailed" class="content empty-state">
-    Could not load flashcards.
-  </div>
-  <div v-else-if="doc?.flashcard_words?.length" class="content">
-    <div class="top">
-      <h1>Flashcards</h1>
-      <p class="remaining" v-if="activeBtnIndex == 0">
-        {{ currentWordIndex + 1 }} / {{ doc.flashcard_words?.length ?? 0 }}
-      </p>
-      <p class="remaining" v-else>
-        {{ currentWordIndex + 1 }} / {{ filteredList.length }}
-      </p>
-      <div class="filter-group">
-        <button
-          v-for="(option, index) in options"
-          :key="index"
-          class="filterbutton"
-          :class="{ active: index == activeBtnIndex }"
-          @click="setActiveBtnIndex(index)"
+  <main class="practice">
+    <p v-if="!store.documentsLoaded" class="empty" role="status">
+      Loading flashcards…
+    </p>
+    <p v-else-if="store.documentsLoadFailed" class="empty" role="alert">
+      Could not load flashcards.
+    </p>
+    <template v-else>
+      <div class="heading">
+        <div class="title">
+          <div class="path">
+            <RouterLink to="/flashcards">Vocabulary</RouterLink>
+            <span v-if="doc" aria-hidden="true">/</span>
+            <span :title="doc?.title">{{ doc?.title }}</span>
+          </div>
+          <h1>Flashcards</h1>
+        </div>
+        <div
+          v-if="cards.length"
+          class="filters"
+          role="group"
+          aria-label="Filter cards"
         >
-          {{ option }}
-        </button>
-      </div>
-    </div>
-    <div class="flashcards" v-if="currentCard">
-      <div
-        class="card"
-        :class="{ flipped: flipped }"
-        @click="flipped = !flipped"
-      >
-        <div class="front">
-          <h1 class="word-text">{{ currentCard.word }}</h1>
-        </div>
-        <div class="back">
-          <p class="pinyin">{{ currentCard.pinyin || "pin yin" }}</p>
-          <p class="meaning">{{ currentCard.meaning }}</p>
-          <hr />
-          <p class="example">{{ currentCard.example }}</p>
-          <p class="example-pinyin">{{ currentCard.example_pinyin }}</p>
-          <p class="example-meaning">{{ currentCard.example_meaning }}</p>
+          <button
+            v-for="(option, index) in options"
+            :key="option"
+            :aria-pressed="activeBtnIndex === index"
+            @click="setActiveBtnIndex(index)"
+          >
+            {{ option }} <span>{{ counts[index] }}</span>
+          </button>
         </div>
       </div>
-    </div>
 
-    <div class="progress">
-      <button class="dont-know progressbtn" @click="stillLearning">
-        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path
-            d="M6 6L18 18M18 6L6 18"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-          />
-        </svg>
-        Still learning
-      </button>
-      <div class="center">
-        <button class="shuffle" @click="shuffle">
-          <svg fill="none" stroke="black" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-            ></path>
-          </svg>
-          Shuffle
-        </button>
-      </div>
-      <button class="know progressbtn" @click="setKnown">
-        <svg
-          class="w-4 h-4"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M5 13l4 4L19 7"
-          ></path>
-        </svg>
-        Know
-      </button>
-    </div>
-    <div class="bottom">
-      <button @click="changeIndex('neg')" :disabled="!currentWordIndex">
-        Previous
-      </button>
-      <button
-        @click="changeIndex('pos')"
-        :disabled="currentWordIndex + 1 >= getCurrentList().length"
-      >
-        Next
-      </button>
-    </div>
-  </div>
-  <div v-else class="content empty-state">
-    No flashcards available for this document
-  </div>
+      <section v-if="currentCard" class="stage" aria-label="Study cards">
+        <div class="counter">
+          <span aria-live="polite"
+            >{{ currentWordIndex + 1 }} / {{ total }}</span
+          >
+          <div class="track">
+            <div
+              :style="{ width: ((currentWordIndex + 1) / total) * 100 + '%' }"
+            ></div>
+          </div>
+        </div>
+
+        <div class="scene" :class="{ turning }">
+          <button
+            :key="currentCard.id"
+            class="card"
+            :class="{ flipped }"
+            @transitionrun.self="trackTurn"
+            @transitionend.self="trackTurn"
+            @transitioncancel.self="trackTurn"
+            :aria-pressed="flipped"
+            @click="flipped = !flipped"
+          >
+            <span class="front face" :aria-hidden="flipped">
+              <strong
+                lang="zh"
+                :class="{ long: currentCard.word.length > 5 }"
+                >{{ currentCard.word }}</strong
+              >
+            </span>
+            <span class="back face" :aria-hidden="!flipped">
+              <span class="answer">
+                <strong class="pinyin">{{ currentCard.pinyin }}</strong>
+                <span class="meaning">{{ currentCard.meaning }}</span>
+                <span v-if="currentCard.example" class="example" lang="zh">{{
+                  currentCard.example
+                }}</span>
+                <span class="pronunciation">{{
+                  currentCard.example_pinyin
+                }}</span>
+                <span class="translation">{{
+                  currentCard.example_meaning
+                }}</span>
+              </span>
+            </span>
+          </button>
+          <span class="status">
+            {{
+              currentCard.known == null
+                ? "New"
+                : currentCard.known
+                  ? "Known"
+                  : "Still learning"
+            }}
+          </span>
+          <button
+            type="button"
+            class="delete"
+            aria-label="Delete flashcard"
+            @click="deleteFlashcard"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6" />
+            </svg>
+            Delete
+          </button>
+        </div>
+
+        <div class="ratings">
+          <button class="learn" @click="stillLearning">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 10a8 8 0 1 1 1 7M4 4v6h6" />
+            </svg>
+            Still learning
+          </button>
+          <button class="know" @click="setKnown">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 12l5 5L20 6" />
+            </svg>
+            Know
+          </button>
+        </div>
+        <div class="navigation">
+          <button @click="changeIndex('neg')" :disabled="!currentWordIndex">
+            ← Previous
+          </button>
+          <button class="shuffle" @click="shuffle" :disabled="total < 2">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3"
+              />
+            </svg>
+            Shuffle
+          </button>
+          <button
+            @click="changeIndex('pos')"
+            :disabled="currentWordIndex + 1 >= total"
+          >
+            Next →
+          </button>
+        </div>
+      </section>
+      <p v-else class="empty" role="status">
+        {{
+          cards.length ? "No cards in this filter." : "No flashcards available"
+        }}
+      </p>
+    </template>
+  </main>
 </template>
 
 <style scoped>
-.empty-state {
-  justify-content: center;
-  color: #64748b;
+.practice {
+  width: min(960px, 92%);
+  margin: 30px auto;
+  color: #152540;
 }
 
-.content {
+.heading,
+.path,
+.filters,
+.counter,
+.ratings,
+.navigation,
+button {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  width: 100%;
-  min-height: calc(100dvh - 60px);
-  padding: 0 16px;
-  text-align: center;
+  gap: 12px;
 }
 
-.top {
-  width: 100%;
-  display: flex;
-  justify-content: space-around;
-  margin-top: 20px;
-  flex-wrap: wrap;
-  gap: 15px;
-  max-width: 960px;
-  align-items: center;
+.heading {
+  justify-content: space-between;
 }
-
-.remaining {
-  margin: 0;
+.title {
+  min-width: 0;
 }
-
+.path,
+.empty {
+  color: #60738f;
+  font-size: 13px;
+}
+.path a {
+  color: inherit;
+  text-decoration: none;
+}
+.path a:hover {
+  text-decoration: underline;
+}
+.path span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 h1 {
+  margin-top: 4px;
+  font-size: 27px;
+  letter-spacing: -1px;
+}
+.empty {
+  padding: 64px 0;
+  text-align: center;
+  font-size: 16px;
+}
+
+button {
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  font-weight: 600;
+  border-radius: 12px;
+}
+
+button:focus-visible {
+  outline: 3px solid #81aeff;
+  outline-offset: 3px;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.filters {
+  background: #eaf0fa;
+  color: #455776;
+  gap: 3px;
+  padding: 5px;
+  border-radius: 12px;
+}
+.filters button {
+  padding: 9px 15px;
+  white-space: nowrap;
+  font-size: 14px;
+  border-radius: 9px;
+}
+.filters button[aria-pressed="true"] {
+  background: white;
+  color: #1d55d7;
+  box-shadow: 0 2px 6px #26457a19;
+}
+.stage {
+  margin-block: 22px;
+}
+.counter {
+  margin-bottom: 16px;
+  font-size: 13px;
   font-weight: 600;
 }
-
-.filter-group {
-  background-color: oklch(96.7% 0.003 264.542);
-  display: flex;
-  align-items: center;
-  padding: 7px;
-  border-radius: 8px;
-  gap: 5px;
+.track {
+  flex: 1;
+  border-radius: 10px;
+  height: 6px;
+  background: #dce6f6;
+  overflow: hidden;
+}
+.track div {
+  background: #245cff;
+  height: 100%;
+  border-radius: inherit;
+  transition: width 0.2s ease;
 }
 
-.filterbutton {
-  padding: 5px 10px;
-  min-height: 40px;
-  border: none;
-  outline: none;
-  cursor: pointer;
-  transition: background-color 0.2s ease;
-  background: none;
-  border-radius: 5px;
-}
-
-.filterbutton.active {
-  background-color: white;
-  box-shadow: 0 10px 24px rgb(15 23 42 / 9%);
-}
-
-.flashcards {
+.scene {
   position: relative;
-  width: min(100%, 760px);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  margin-top: 10px;
-  perspective: 2000px;
-  padding: 20px 0px;
+  perspective: 1800px;
 }
-
 .card {
-  position: relative;
-  width: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  min-height: clamp(230px, 100dvh - 330px, 560px);
-  cursor: pointer;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+  width: 100%;
+  height: clamp(448px, 56svh, 530px);
+  border-radius: 24px;
   transform-style: preserve-3d;
   transition:
-    transform 0.6s ease,
+    transform 0.45s ease,
     box-shadow 0.18s ease;
-  border-radius: 12px;
+  box-shadow: 0 4px 12px #16306008;
+}
+.card:hover {
   box-shadow: 0 10px 24px rgb(15 23 42 / 9%);
 }
-
 .card.flipped {
   transform: rotateY(180deg);
 }
-
-.front,
-.back {
+.face {
   grid-area: 1 / 1;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
   min-width: 0;
-  overflow-wrap: anywhere;
-  padding-block: 16px;
-  border-radius: 12px;
-  background: white;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  backface-visibility: hidden;
+  padding: 68px 24px 80px;
+  background: #f5ae77 url("../assets/silk-road.svg") center bottom / 100% auto
+    no-repeat;
+  border-radius: inherit;
   -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
-
 .front {
   transform: rotateY(0deg);
+  color: #582d39;
 }
-
+.front strong,
+.answer {
+  max-height: 100%;
+  overflow-y: auto;
+}
+.front strong {
+  font:
+    600 clamp(50px, 8vw, 88px)/1.2 "Songti SC",
+    serif;
+}
+.front .long {
+  font-size: clamp(32px, 5vw, 54px);
+}
 .back {
   transform: rotateY(180deg);
+  padding-bottom: 32px;
 }
-
-.word-text {
-  font-size: clamp(30px, 8vw, 100px);
-  color: black;
-  font-weight: normal;
-  word-break: break-word;
-  padding: 20px;
-  text-align: center;
+.answer {
+  display: grid;
+  gap: 6px;
+  width: min(540px, 100%);
+  min-width: 0;
+  padding: 20px 28px;
+  background: #fffcf6fa;
+  border-radius: 18px;
+  box-shadow: 0 6px 30px #582d3924;
+  font-weight: 500;
+  line-height: 1.45;
 }
-
+.pinyin,
+.pronunciation {
+  color: #913c21;
+}
 .pinyin {
-  font-size: clamp(20px, 5vw, 50px);
-  color: #1d5ed7;
-  font-weight: 500;
+  font-size: 30px;
 }
-
 .meaning {
-  font-size: clamp(20px, 5vw, 50px);
-  margin: 20px;
-  text-align: center;
+  font-size: 19px;
+  font-weight: 600;
 }
-
-hr {
-  width: 80%;
-  opacity: 0.3;
-}
-
 .example {
-  margin: 20px;
-  font-size: clamp(14px, 3vw, 25px);
-  font-style: italic;
-  word-break: break-word;
-  padding: 0 20px;
-  text-align: center;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid #ead7c6;
+  font-size: 23px;
 }
-
-.example-pinyin {
-  font-style: italic;
-  padding-bottom: 20px;
-  color: #52647c;
+.pronunciation {
+  font-size: 15px;
 }
-
-.example-meaning {
-  padding: 10px 12px;
-  border-left: 3px solid #93b8fc;
-  background: #f3f7ff;
-  line-height: 1.5;
+.status,
+.delete {
+  position: absolute;
+  transition: opacity 0.12s ease;
+  top: 16px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 10px;
+  padding: 10px 13px;
 }
-
-.progress {
-  display: flex;
-  width: min(100%, 660px);
-  margin-top: 12px;
-  gap: 12px;
-  justify-content: center;
+.status {
+  left: 18px;
+  background: #ffffffb5;
+  pointer-events: none;
 }
-
-.progress button {
+.delete {
+  right: 18px;
+  background: #fff9f4;
+  color: #963747;
+  gap: 7px;
   cursor: pointer;
-  border: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
-  border-radius: 8px;
-  font-size: 16px;
-  font-weight: 500;
-  width: 100%;
-  height: 50px;
-  transition: background-color 0.2s ease;
-  gap: 8px;
+  transition:
+    opacity 0.12s ease,
+    background-color 0.18s ease,
+    color 0.18s ease,
+    transform 0.18s ease,
+    box-shadow 0.18s ease;
+}
+.delete:hover {
+  background: #ffedf1;
+  color: #be2445;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px #582d3924;
+}
+.turning .status,
+.turning .delete {
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
 }
 
-.dont-know {
-  background-color: red;
+.ratings {
+  margin-top: 22px;
 }
-
-.dont-know:hover {
-  background-color: rgb(236, 0, 0);
-}
-
-.know {
-  background-color: rgb(39, 195, 39);
-}
-
-.know:hover {
-  background-color: rgb(39, 170, 33);
-}
-
-svg {
-  width: 24px;
-  height: 24px;
-}
-
-.center button {
-  color: black;
-  background-color: #f0f0f0;
-}
-
-.center button:hover {
-  background: rgb(221, 221, 221);
-}
-
-.bottom {
-  margin-top: 12px;
-  color: #64748b;
-  margin-bottom: 20px;
-}
-
-.progress > * {
+.ratings button {
   flex: 1;
+  padding: 14px 0;
+  font-size: 15px;
+}
+.learn {
+  background: #ffebda;
+  color: #984614;
+}
+.know {
+  background: #d8f6eb;
+  color: #087358;
+}
+.navigation {
+  justify-content: center;
+  margin: 14px 0;
+  gap: 24px;
+}
+.navigation button {
+  font-size: 14px;
+  padding: 12px;
+}
+.navigation .shuffle {
+  background: #245cff;
+  color: white;
+  padding-inline: 24px;
+}
+.ratings button:hover,
+.navigation button:enabled:hover {
+  filter: brightness(0.95);
 }
 
-@media (max-width: 620px) {
-  .top {
-    justify-content: space-between;
-    gap: 10px;
+@media (max-width: 780px) {
+  .heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .filters {
+    align-self: flex-start;
+  }
+  .front {
+    padding-bottom: 25vw;
+  }
+}
+
+@media (max-width: 600px) {
+  .practice {
+    margin: 18px auto;
   }
   h1 {
-    font-size: 24px;
+    font-size: 23px;
   }
-  .filter-group {
-    width: 100%;
+  .stage {
+    margin-top: 16px;
   }
-  .filterbutton {
-    flex: 1 1 auto;
-    padding-inline: 4px;
+  .filters {
+    align-self: stretch;
+    justify-content: space-around;
   }
-  .progress {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-  }
-  .center {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-  .progress button {
-    font-size: 14px;
-    gap: 4px;
-    min-height: 44px;
-    height: auto;
+  .filters button {
+    padding: 9px 5px;
+    gap: 5px;
+    font-size: 13px;
   }
   .card {
-    min-height: clamp(210px, 100dvh - 424px, 420px);
+    height: clamp(380px, 53svh, 465px);
+  }
+  .face {
+    padding-inline: 12px;
+    background-size: 130% auto;
+  }
+  .front {
+    padding-bottom: min(38vw, 155px);
+  }
+  .front strong {
+    font-size: 56px;
+  }
+  .back {
+    padding-bottom: 24px;
+  }
+  .answer {
+    padding: 15px;
+  }
+  .pinyin {
+    font-size: 24px;
   }
   .example {
-    padding: 0;
-    margin: 12px;
+    font-size: 19px;
   }
-  .bottom {
-    margin-block: 12px;
+  .pronunciation,
+  .translation {
+    font-size: 14px;
+  }
+  .status {
+    left: 12px;
+  }
+  .delete {
+    right: 12px;
+  }
+  .ratings {
+    margin-top: 14px;
+    gap: 8px;
+  }
+  .ratings button,
+  .navigation button {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .navigation {
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .navigation button {
+    padding: 12px 3px;
+  }
+  .navigation .shuffle {
+    padding-inline: 10px;
   }
 }
 
-.bottom button {
-  min-height: 44px;
-  padding: 0 20px;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  font-size: 16px;
+@media (max-width: 600px) and (max-height: 735px) {
+  .practice {
+    margin-block: 6px;
+  }
+  .heading {
+    gap: 5px;
+  }
+  .stage,
+  .ratings,
+  .navigation {
+    margin-block: 6px;
+  }
+  .counter {
+    margin-bottom: 5px;
+  }
+  .ratings button,
+  .navigation button {
+    padding-block: 9px;
+  }
 }
-.bottom button:disabled {
-  cursor: default;
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .track div,
+  .delete {
+    transition: none;
+  }
+  .delete:hover {
+    transform: none;
+  }
 }
 </style>
