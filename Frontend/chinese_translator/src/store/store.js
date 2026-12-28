@@ -51,6 +51,7 @@ export const stateStore = defineStore("stateStore", {
     },
 
     async fetchDocuments(userId) {
+      const user = this.user;
       this.documentsLoaded = false;
       this.documentsLoadFailed = false;
       try {
@@ -61,6 +62,7 @@ export const stateStore = defineStore("stateStore", {
           },
         );
 
+        if (this.user !== user) return;
         this.documents = response.data.map((document) => ({
           ...document,
           images: (document.images ?? []).map(normalizeImage),
@@ -70,10 +72,10 @@ export const stateStore = defineStore("stateStore", {
 
         return this.documents;
       } catch (error) {
-        this.documentsLoadFailed = true;
+        if (this.user === user) this.documentsLoadFailed = true;
         throw error;
       } finally {
-        this.documentsLoaded = true;
+        if (this.user === user) this.documentsLoaded = true;
       }
     },
   },

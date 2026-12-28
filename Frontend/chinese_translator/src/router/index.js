@@ -34,4 +34,10 @@ const routes = [
 ];
 
 const router = createRouter({ history: createWebHistory(), routes });
+router.beforeEach((to) => {
+  if (to.path !== "/auth" && !localStorage.getItem("user_hash")) {
+    return { path: "/auth", replace: true };
+  }
+});
+
 export default router;

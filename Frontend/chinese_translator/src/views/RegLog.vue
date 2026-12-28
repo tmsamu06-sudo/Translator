@@ -1,7 +1,7 @@
 <script setup>
 import { useRouter } from "vue-router";
 import { stateStore } from "../store/store";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import axios from "axios";
 
 const router = useRouter();
@@ -71,7 +71,7 @@ const register = async () => {
       router.push("/");
     } catch (error) {
       reg_valid_email.value = false;
-      email_error.value = error.response.data.detail;
+      email_error.value = error.response?.data?.detail || "Could not create your account. Please try again.";
     }
   }
 };
@@ -87,6 +87,8 @@ const log_valid_password = ref(null);
 const log_password_error = ref("");
 
 const login = async () => {
+  log_valid_email.value = true;
+  log_valid_password.value = true;
   const regex =
     /^(([^<>()[\]\\.,;:\s@"]+(\.[^<>()[\]\\.,;:\s@"]+)*)|(".+"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
   log_valid_email.value = regex.test(log_user.value.email);
@@ -112,269 +114,248 @@ const login = async () => {
     store.user = response.data.user;
     router.push("/");
   } catch (error) {
-    console.log(error.response.data);
+    log_valid_password.value = false;
+    log_password_error.value = error.response?.data?.detail || "Could not sign in. Please try again.";
   }
 };
+
+const user = computed(() => login_mode.value ? log_user.value : reg_user.value);
+const emailError = computed(() => login_mode.value
+  ? !log_valid_email.value && log_email_error.value
+  : !reg_valid_email.value && email_error.value);
+const passwordError = computed(() => login_mode.value
+  ? !log_valid_password.value && log_password_error.value
+  : !reg_valid_password.value && password_error.value);
+
+const visible = ref({ password: false, confirm: false });
+const pending = ref(false);
+
+function switchMode() {
+  login_mode.value = !login_mode.value;
+  visible.value = { password: false, confirm: false };
+}
+
+async function submit() {
+  if (pending.value) return;
+  pending.value = true;
+  try {
+    await (login_mode.value ? login() : register());
+  } finally {
+    pending.value = false;
+  }
+}
 </script>
+
 <template>
-  <div class="content">
-    <div class="top-texts" :class="{ register: login_mode == false }">
-      <div class="logo">汉</div>
-      <h1 v-if="login_mode">Welcome back</h1>
-      <h1 v-else>Create your account</h1>
-      <p v-if="login_mode">Sign in to continue learning Chinese</p>
-      <p v-else>Start your Chinese learning journey</p>
-    </div>
-    <div class="container" v-if="login_mode">
-      <form @submit.prevent="login">
-        <label for="email" :class="{ invalid_label: log_valid_email == false }"
-          >Email</label
-        >
-        <input
-          type="email"
-          id="email"
-          v-model="log_user.email"
-          placeholder="you@example.com"
-          :class="{ invalid_input: log_valid_email == false }"
-        />
-        <span v-if="log_valid_email == false">{{ log_email_error }}</span>
-        <div class="upper-text">
-          <label
-            for="password"
-            :class="{ invalid_label: log_valid_password == false }"
-            >Password</label
-          >
-          <RouterLink to="#">Forgot?</RouterLink>
+  <main class="auth">
+    <aside>
+      <div class="brand"><span>汉</span>ZiFlow</div>
+      <div class="copy">
+        <h2>Read Chinese.<br />Find your flow.</h2>
+        <p>One story, one word at a time.</p>
+      </div>
+      <img src="../assets/lantern-street.svg" alt="" />
+    </aside>
+
+    <section>
+      <h1>{{ login_mode ? "Welcome back" : "Create your account" }}</h1>
+      <p>{{ login_mode ? "Sign in to continue learning Chinese" : "Start your Chinese learning journey" }}</p>
+
+      <form :key="login_mode" novalidate @submit.prevent="submit">
+        <div v-if="!login_mode">
+          <label for="name">Full name</label>
+          <input id="name" v-model="reg_user.name" autocomplete="name"
+            placeholder="John Doe" :aria-invalid="reg_valid_name === false" />
+          <small v-if="reg_valid_name === false" role="alert">{{ name_error }}</small>
         </div>
-        <input
-          type="password"
-          id="password"
-          v-model="log_user.password"
-          placeholder="••••••••"
-          :class="{ invalid_input: log_valid_password == false }"
-        />
-        <span v-if="log_valid_password == false">{{ log_password_error }}</span>
-        <input type="submit" value="Sign in" class="button" />
+        <div>
+          <label for="email">Email</label>
+          <input id="email" v-model="user.email" type="email" autocomplete="email"
+            placeholder="you@example.com" :aria-invalid="!!emailError" />
+          <small v-if="emailError" role="alert">{{ emailError }}</small>
+        </div>
+        <div v-for="field in login_mode ? ['password'] : ['password', 'confirm']" :key="field">
+          <label :for="field">{{ field === 'password' ? 'Password' : 'Confirm password' }}</label>
+          <div class="password">
+            <input v-if="field === 'password'" id="password" v-model="user.password"
+              :type="visible.password ? 'text' : 'password'" placeholder="••••••••"
+              :autocomplete="login_mode ? 'current-password' : 'new-password'"
+              :aria-invalid="!!passwordError" />
+            <input v-else id="confirm" v-model="pwd_again" autocomplete="new-password"
+              :type="visible.confirm ? 'text' : 'password'" placeholder="••••••••"
+              :aria-invalid="matching_password === false" />
+            <button type="button" class="eye" :aria-controls="field"
+              :aria-label="visible[field] ? 'Hide password' : 'Show password'"
+              @click="visible[field] = !visible[field]">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <path d="M2 12Q12 -4 22 12Q12 28 2 12Z" />
+                <circle cx="12" cy="12" r="3" />
+                <path v-if="visible[field]" d="M4 4l16 16" />
+              </svg>
+            </button>
+          </div>
+          <small v-if="field === 'password' && passwordError" role="alert">{{ passwordError }}</small>
+          <small v-if="field === 'confirm' && matching_password === false" role="alert">
+            {{ matching_error }}
+          </small>
+        </div>
+        <button class="submit" :disabled="pending">
+          {{ login_mode ? "Sign in" : "Create account" }} <span aria-hidden="true">→</span>
+        </button>
       </form>
-      <hr />
-      <div class="down-text">
-        <p>Don't have an account?</p>
-        <p class="sign-btn" @click="login_mode = false">Sign up</p>
-      </div>
-    </div>
-    <div class="container" :class="{ register: login_mode == false }" v-else>
-      <form @submit.prevent="register">
-        <label for="name" :class="{ invalid_label: reg_valid_name == false }"
-          >Full Name</label
-        >
-        <input
-          type="text"
-          id="name"
-          placeholder="John Doe"
-          v-model="reg_user.name"
-          :class="{ invalid_input: reg_valid_name == false }"
-        />
-        <span class="name_error" v-if="reg_valid_name == false">{{
-          name_error
-        }}</span>
-        <label for="email" :class="{ invalid_label: reg_valid_email == false }"
-          >Email</label
-        >
-        <input
-          type="email"
-          id="email"
-          placeholder="you@example.com"
-          v-model="reg_user.email"
-          :class="{ invalid_input: reg_valid_email == false }"
-        />
-        <span class="email_error" v-if="reg_valid_email == false">{{
-          email_error
-        }}</span>
-        <label
-          for="password"
-          :class="{ invalid_label: reg_valid_password == false }"
-          >Password</label
-        >
-        <input
-          type="password"
-          id="password"
-          placeholder="••••••••"
-          v-model="reg_user.password"
-          :class="{ invalid_input: reg_valid_password == false }"
-        />
-        <span class="password_error" v-if="reg_valid_password == false">{{
-          password_error
-        }}</span>
-        <label
-          for="pwd_again"
-          :class="{ invalid_label: matching_password == false }"
-          >Confirm Password</label
-        >
-        <input
-          type="password"
-          id="pwd_again"
-          placeholder="••••••••"
-          v-model="pwd_again"
-          :class="{ invalid_input: matching_password == false }"
-        />
-        <span class="password_error" v-if="matching_password == false">{{
-          matching_error
-        }}</span>
-        <input type="submit" value="Create Account" class="button" />
-      </form>
-      <hr />
-      <div class="down-text">
-        <p>Already have an account?</p>
-        <p class="sign-btn" @click="login_mode = true">Sing in</p>
-      </div>
-    </div>
-  </div>
-  <!--   <p v-if="login_mode">
-        By continuing, you agree to our Terms of Service and Privacy Policy
-    </p>
-    <p v-else>
-        By creating an account, you agree to our Terms of Service and Privacy Policy
-    </p> -->
+      <p class="switch">
+        {{ login_mode ? "Don't have an account?" : "Already have an account?" }}
+        <button type="button" :disabled="pending" @click="switchMode">
+          {{ login_mode ? "Sign up" : "Sign in" }}
+        </button>
+      </p>
+    </section>
+  </main>
 </template>
+
 <style scoped>
-.content {
-  width: 100%;
-  min-height: 100vh;
-  min-height: 100dvh;
-  padding: 20px 16px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  flex-direction: column;
-}
-
-.logo {
-  background-color: oklch(0.546 0.245 262.881);
-  width: 60px;
-  height: 60px;
+.auth {
   display: grid;
-  place-items: center;
-  margin-inline: auto;
+  grid-template-columns: 49% 51%;
+  min-height: 100dvh;
+  color: #152441;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+aside {
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(155deg, #102f76 5%, #3166c4 64%, #7899e4);
   color: white;
-  border-radius: 12px;
-  font-size: 28px;
-  font-weight: 400;
+  padding: clamp(32px, 5vw, 94px);
+  overflow: hidden;
 }
 
-h1,
-p {
-  text-align: center;
-  margin-top: 20px;
-}
-
-h1 {
-  font-weight: 500;
-  font-size: clamp(24px, 6vw, 32px);
-}
-
-.container {
-  border: 1px solid oklch(0.928 0.006 264.531);
-  border-radius: 12px;
-  width: min(100%, 454px);
-  padding: 15px clamp(16px, 5vw, 35px);
-  margin-top: 30px;
-}
-
-form {
+.brand, .brand span {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  font-size: 21px;
+  font-weight: 750;
+  letter-spacing: -.6px;
 }
 
-.container.register {
-  margin-top: 10px;
+.brand span {
+  background: white;
+  color: #194491;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
 }
 
-label {
-  margin-top: 25px;
+.copy { margin-top: clamp(32px, 10vh, 150px); }
+
+h2 {
+  font-size: clamp(38px, min(4.7vw, 7.5vh), 83px);
+  letter-spacing: -.05em;
+  line-height: 1.05;
 }
 
-label.invalid_label {
-  color: red;
+.copy p { margin-top: 20px; color: #e3edff; }
+
+aside img {
+  position: absolute;
+  z-index: -1;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 54%;
+  object-fit: cover;
+  object-position: center bottom;
 }
 
-.upper-text {
-  margin-top: 20px;
+section {
+  width: min(90%, 470px);
+  place-self: center;
+  padding: 36px;
 }
+
+h1 { font-size: 32px; line-height: 1.2; letter-spacing: -1.1px; }
+section p { margin-top: 7px; color: #62728a; }
+form { display: grid; gap: 17px; margin-top: 27px; }
+label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 7px; }
 
 input {
-  margin-top: 10px;
-  padding: 14px;
   width: 100%;
-  min-width: 0;
-  border-radius: 8px;
-  outline: none;
-  border: 1px solid #ccc;
-  font-size: 17px;
+  border: 1px solid #dbe3ef;
+  transition: border-color 0.15s ease;
+  border-radius: 11px;
+  color: inherit;
+  padding: 13px 14px;
+  font: inherit;
 }
 
-input.invalid_input {
-  border: 2px solid red;
+input::placeholder { color: #8594aa; }
+input:focus { outline: none; border-color: #245cff; }
+input[aria-invalid="true"] { border-color: #c33d46; }
+input[aria-invalid="true"]:focus { border-color: #942334; }
+@media (forced-colors: active) {
+  input:focus { outline: 2px solid Highlight; }
+}
+small { display: block; margin-top: 5px; color: #b52634; }
+button { cursor: pointer; border: 0; background: transparent; color: #245cff; font: inherit; font-weight: 600; }
+button:focus-visible { outline: 3px solid #7dabff70; outline-offset: 2px; }
+button:disabled { cursor: wait; opacity: .7; }
+.password { position: relative; }
+.password input { padding-right: 46px; }
+.eye { position: absolute; inset: 0 3px 0 auto; width: 42px; color: #62728a; display: grid; place-items: center; }
+.eye svg { width: 20px; }
+.submit { margin-top: 6px; padding: 14px; background: #245cff; color: white; border-radius: 11px; }
+.submit:hover { background: #184ce0; }
+.submit span { margin-left: 12px; }
+.switch { font-size: 14px; text-align: center; margin-top: 23px; }
+.switch button { margin-left: 4px; }
+.switch button:hover { text-decoration: underline; }
+
+@media (min-width: 851px) {
+  aside {
+    --inset: clamp(32px, min(5vw, 8vh), 94px);
+    display: flex;
+    flex-direction: column;
+    padding: var(--inset) 0 0;
+  }
+  .brand, .copy { margin-inline: var(--inset); }
+  .copy { margin-block: clamp(32px, 8vh, 120px) 12px; }
+  aside img {
+    position: static;
+    flex: 1 0 30vw;
+    min-height: 0;
+    height: 0;
+    mask-image: linear-gradient(transparent, black 11%);
+  }
 }
 
-input:focus {
-  border: 2px solid oklch(62.3% 0.214 259.815);
+@media (min-width: 851px) and (min-aspect-ratio: 19/10) {
+  aside { padding-top: 24px; }
+  .copy { margin-block: 24px 0; }
+  .copy p { margin-top: 10px; }
+  h2 { font-size: 42px; }
 }
 
-span {
-  margin-top: 5px;
-  color: red;
-}
-
-.upper-text a {
-  float: right;
-  text-decoration: none;
-  color: oklch(0.546 0.245 262.881);
-}
-
-.button {
-  padding: 14px;
-  margin-top: 40px;
-  border-radius: 8px;
-  font-size: 18px;
-  border: none;
-  background-color: oklch(0.546 0.245 262.881);
-  cursor: pointer;
-  color: white;
-  transition: 0.2s ease;
-}
-
-.button:hover {
-  background-color: oklch(47.099% 0.20635 262.866);
-}
-
-hr {
-  margin-top: 25px;
-  opacity: 0.2;
-}
-
-.down-text {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 16px 0;
-}
-
-.sign-btn {
-  color: oklch(0.546 0.245 262.881);
-  cursor: pointer;
-
-}
-
-.down-text p { margin: 0; }
-
-.register h1,
-.top-texts p {
-  margin: 10px;
-}
-
-.register .logo {
-  margin-top: 15px;
+@media (max-width: 850px) {
+  .auth { grid-template-columns: 100%; grid-template-rows: auto 1fr; }
+  aside { padding: 22px; }
+  aside img {
+    height: 100%;
+    width: 60%;
+    left: auto;
+    right: 0;
+    mask-image: linear-gradient(90deg, transparent, black 50%);
+  }
+  .copy { margin-top: 18px; }
+  .copy p { display: none; }
+  h2 { font-size: 25px; }
+  section { width: min(100%, 470px); padding: 30px 22px; align-self: start; }
+  h1 { font-size: 26px; }
+  form { gap: 14px; margin-top: 21px; }
+  input { font-size: 16px; }
+  .switch { font-size: 13px; }
 }
 </style>

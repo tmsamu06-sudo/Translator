@@ -92,6 +92,7 @@ const createNewDoc = async () => {
       user_id: created_document.user_id,
       title: created_document.title,
       last_opened: created_document.last_opened,
+      flashcards_last_opened: created_document.flashcards_last_opened,
       images: [],
       extracted_text: [],
       flashcard_words: [],

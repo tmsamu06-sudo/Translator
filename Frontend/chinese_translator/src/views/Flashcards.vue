@@ -16,7 +16,7 @@ const sets = computed(() =>
       return {
         id: doc.id,
         title: doc.title,
-        opened: Date.parse(doc.last_opened) || 0,
+        opened: Date.parse(doc.flashcards_last_opened) || 0,
         cards,
         preview: cards.find((card) => card.known !== true) ?? cards[0],
         known,
@@ -29,7 +29,9 @@ const sets = computed(() =>
 );
 
 const featured = computed(() =>
-  search.value.trim() ? null : sets.value.find((set) => set.known < set.total),
+  search.value.trim()
+    ? null
+    : sets.value.find((set) => set.opened && set.known < set.total),
 );
 
 const visibleSets = computed(() => {

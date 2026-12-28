@@ -328,7 +328,7 @@ async def create_document(doc: Document):
                 last_opened
             )
             VALUES(%s, %s, %s)
-            RETURNING *
+            RETURNING id, user_id, title, last_opened, flashcards_last_opened
             """,
             (doc.title, doc.user_id, doc.last_opened),
         )
@@ -341,6 +341,7 @@ async def create_document(doc: Document):
             "user_id": created_document[1],
             "title": created_document[2],
             "last_opened": created_document[3],
+            "flashcards_last_opened": created_document[4],
         },
     }
 
@@ -404,7 +405,8 @@ async def get_documents(user_id: int):
                     )
                     FROM flashcards AS f
                     WHERE f.document_id = d.id
-                ) AS flashcard_words
+                ) AS flashcard_words,
+                d.flashcards_last_opened
             FROM documents AS d
             WHERE d.user_id = %s
             ORDER BY d.last_opened DESC;
@@ -422,6 +424,7 @@ async def get_documents(user_id: int):
             "images": [image_preview(image) for image in (row[4] or [])],
             "extracted_text": [page["text"].split() for page in (row[4] or [])],
             "flashcard_words": row[5] or [],
+            "flashcards_last_opened": row[6],
         }
         for row in doc_rows
     ]
@@ -459,6 +462,24 @@ async def update_last_opened(document_id: int, user_id: int):
             raise HTTPException(status_code=404, detail="Document not found")
 
     return {"last_opened": edited[0]}
+
+
+@app.put("/update-flashcards-last-opened/{document_id}")
+async def update_flashcards_last_opened(document_id: int, user_id: int):
+    with transaction() as cur:
+        cur.execute(
+            """
+            UPDATE documents SET flashcards_last_opened = NOW()
+            WHERE id = %s AND user_id = %s
+            RETURNING flashcards_last_opened
+            """,
+            (document_id, user_id),
+        )
+        edited = cur.fetchone()
+        if edited is None:
+            raise HTTPException(status_code=404, detail="Document not found")
+
+    return {"flashcards_last_opened": edited[0]}
 
 
 ###Delete document

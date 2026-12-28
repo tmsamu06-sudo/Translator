@@ -9,6 +9,25 @@ const route = useRoute();
 
 const doc = computed(() => store.getDocumentById(Number(route.params.id)));
 
+watch(
+  () => doc.value?.flashcard_words?.length ? doc.value.id : null,
+  async (documentId) => {
+    if (documentId == null) return;
+    try {
+      const { data } = await axios.put(
+        `http://127.0.0.1:8000/update-flashcards-last-opened/${documentId}`,
+        null,
+        { params: { user_id: store.user.id } },
+      );
+      const document = store.getDocumentById(documentId);
+      if (document) document.flashcards_last_opened = data.flashcards_last_opened;
+    } catch (error) {
+      console.error("Could not save flashcard opening time:", error);
+    }
+  },
+  { immediate: true },
+);
+
 const filteredList = ref([]);
 const currentWordIndex = ref(0);
 const activeBtnIndex = ref(0);
@@ -177,8 +196,12 @@ onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
 </script>
 
 <template>
-  <div v-if="!store.documentsLoaded" class="content empty-state">Loading flashcards…</div>
-  <div v-else-if="store.documentsLoadFailed" class="content empty-state">Could not load flashcards.</div>
+  <div v-if="!store.documentsLoaded" class="content empty-state">
+    Loading flashcards…
+  </div>
+  <div v-else-if="store.documentsLoadFailed" class="content empty-state">
+    Could not load flashcards.
+  </div>
   <div v-else-if="doc?.flashcard_words?.length" class="content">
     <div class="top">
       <h1>Flashcards</h1>
@@ -201,12 +224,6 @@ onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
       </div>
     </div>
     <div class="flashcards" v-if="currentCard">
-      <button type="button" class="edit-card" disabled aria-label="Edit flashcard">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M15 5l4 4M4 16 17 3a2.83 2.83 0 0 1 4 4L8 20l-5 1z" />
-        </svg>
-        Edit
-      </button>
       <div
         class="card"
         :class="{ flipped: flipped }"
@@ -342,9 +359,7 @@ h1 {
 
 .filterbutton.active {
   background-color: white;
-  box-shadow:
-    0 1px 3px 0 rgb(0 0 0 / 0.1),
-    0 1px 2px -1px rgb(0 0 0 / 0.1);
+  box-shadow: 0 10px 24px rgb(15 23 42 / 9%);
 }
 
 .flashcards {
@@ -358,35 +373,6 @@ h1 {
   padding: 20px 0px;
 }
 
-.edit-card {
-  position: absolute;
-  top: 30px;
-  right: 12px;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 9px 12px;
-  border: 0;
-  border-radius: 9px;
-  background: #eef4ff;
-  color: #2455ba;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.edit-card:enabled {
-  cursor: pointer;
-}
-
-.edit-card:enabled:hover {
-  background: #dce9ff;
-}
-
-.edit-card:focus-visible {
-  outline: 2px solid #2455ba;
-}
-
 .card {
   position: relative;
   width: 100%;
@@ -395,9 +381,11 @@ h1 {
   min-height: clamp(230px, 100dvh - 330px, 560px);
   cursor: pointer;
   transform-style: preserve-3d;
-  transition: transform 0.6s ease;
+  transition:
+    transform 0.6s ease,
+    box-shadow 0.18s ease;
   border-radius: 12px;
-  box-shadow: 0px 5px 20px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 10px 24px rgb(15 23 42 / 9%);
 }
 
 .card.flipped {
@@ -409,7 +397,7 @@ h1 {
   grid-area: 1 / 1;
   min-width: 0;
   overflow-wrap: anywhere;
-  padding-block: 52px;
+  padding-block: 16px;
   border-radius: 12px;
   background: white;
   display: flex;

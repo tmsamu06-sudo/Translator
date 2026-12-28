@@ -1,20 +1,17 @@
 <script setup>
-import { ref, watch } from "vue";
+import { computed } from "vue";
 import { stateStore } from "../store/store";
 
 const store = stateStore();
+const initials = computed(() => {
+  const parts = store.user?.name?.trim().split(/\s+/) ?? [];
+  return parts.slice(0, 2).map((part) => part.charAt(0)).join("").toUpperCase() || "人";
+});
 
-const user = ref(null);
-
-watch(
-  () => store.user,
-  (newUser) => {
-    if (newUser) {
-      user.value = newUser;
-    }
-  },
-  { immediate: true },
-);
+function logout() {
+  localStorage.removeItem("user_hash");
+  store.$reset();
+}
 </script>
 
 <template>
@@ -31,8 +28,25 @@ watch(
     </div>
     <div class="right">
       <div class="profile">
-        <span class="name">{{ user.name }}</span>
-        <div class="profile-picture">FS</div>
+        <span class="name">{{ store.user?.name }}</span>
+        <button
+          type="button"
+          class="profile-picture"
+          popovertarget="profile-menu"
+          aria-label="Profile menu"
+        >
+          {{ initials }}
+        </button>
+        <div id="profile-menu" popover>
+          <button type="button" class="logout" @click="logout">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+              stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M10 12h11m-4-4 4 4-4 4" />
+            </svg>
+            Log out
+          </button>
+        </div>
       </div>
     </div>
   </header>
@@ -105,6 +119,43 @@ a:hover {
   align-items: center;
 }
 
+.profile button {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.profile button:focus-visible {
+  outline: 2px solid #245cff;
+  outline-offset: 2px;
+}
+
+#profile-menu {
+  position: fixed;
+  inset: 54px 20px auto auto;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid #e1e9f5;
+  border-radius: 13px;
+  box-shadow: 0 10px 26px #1525401a;
+  background: white;
+}
+
+.profile .logout {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 144px;
+  padding: 12px;
+  background: transparent;
+  color: #b52b40;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.logout:hover { background: #fff0f2; }
+
 .profile-picture {
   width: 35px;
   height: 35px;
@@ -135,6 +186,7 @@ a {
 }
 
 @media (max-width: 600px) {
+  #profile-menu { right: 12px; }
   .name {
     display: none;
   }
