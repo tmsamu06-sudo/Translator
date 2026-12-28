@@ -1,17 +1,9 @@
 <script setup>
-import { ref, computed, watch } from "vue";
+import { ref, watch } from "vue";
 import { stateStore } from "../store/store";
 
 const store = stateStore();
 
-const activeDocId = computed(() => store.activeDocumentId);
-const documents = computed(() => store.documents);
-const vocabularyDocId = computed(
-  () =>
-    documents.value.some((document) => document.id === activeDocId.value)
-      ? activeDocId.value
-      : (documents.value[0]?.id ?? null),
-);
 const user = ref(null);
 
 watch(
@@ -34,14 +26,7 @@ watch(
       <h1 class="logo-text">ZiFlow</h1>
       <ul class="list">
         <li><RouterLink to="/">Home</RouterLink></li>
-        <li v-if="vocabularyDocId != null">
-          <RouterLink :to="`/documents/${vocabularyDocId}/flashcards`">
-            Vocabulary
-          </RouterLink>
-        </li>
-        <li v-else>
-          <span class="disabled-link">Vocabulary</span>
-        </li>
+        <li><RouterLink to="/flashcards">Vocabulary</RouterLink></li>
       </ul>
     </div>
     <div class="right">
@@ -54,6 +39,10 @@ watch(
 </template>
 <style scoped>
 header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: white;
   display: flex;
   justify-content: space-between;
   box-shadow:
@@ -102,11 +91,6 @@ a {
   transition: 0.2s ease;
 }
 
-.disabled-link {
-  color: #94a3b8;
-  cursor: default;
-}
-
 a:hover {
   opacity: 0.5;
 }
@@ -139,24 +123,37 @@ a:hover {
   margin-right: 10px;
 }
 
-.left, .profile-picture {
+.left,
+.profile-picture {
   flex-shrink: 0;
 }
 
-a, .disabled-link {
+a {
   display: flex;
   align-items: center;
   min-height: 44px;
 }
 
 @media (max-width: 600px) {
-  .name { display: none; }
-  .left { margin-left: 12px; gap: 6px; }
-  .right { margin: 0 12px; }
-  li { margin-left: 12px; font-size: 14px; }
+  .name {
+    display: none;
+  }
+  .left {
+    margin-left: 12px;
+    gap: 6px;
+  }
+  .right {
+    margin: 0 12px;
+  }
+  li {
+    margin-left: 12px;
+    font-size: 14px;
+  }
 }
 
 @media (max-width: 360px) {
-  .logo-text { display: none; }
+  .logo-text {
+    display: none;
+  }
 }
 </style>

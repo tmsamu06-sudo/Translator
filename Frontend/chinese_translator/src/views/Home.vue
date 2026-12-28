@@ -1,4 +1,5 @@
 <script setup>
+import DocumentLandscape from "../components/DocumentLandscape.vue";
 import { stateStore } from "../store/store";
 import { useRouter } from "vue-router";
 import { computed, ref, watch } from "vue";
@@ -25,28 +26,43 @@ watch(
   { immediate: true },
 );
 
-const documents = computed(() => store.documents);
+const search = ref("");
+const query = computed(() => search.value.trim().toLowerCase());
 
-const previewText = (pages) => {
-  const page = pages.find((item) => item?.length || item?.text?.trim());
-  const text = Array.isArray(page)
-    ? page.slice(0, 400).join(" ")
-    : (page?.text ?? page ?? "");
-  return text
-    .replace(/\s+/gu, " ")
-    .replace(
-      /([\p{Script=Han}，。！？、；：、“‘（]) +(?=[\p{Script=Han}，。！？、；：”’）])/gu,
-      "$1",
-    )
-    .trim();
+const lastOpened = (doc) => {
+  const timestamp = Date.parse(doc.last_opened);
+  return Number.isFinite(timestamp) ? timestamp : -Infinity;
 };
+const orderedDocs = computed(() =>
+  [...store.documents].sort((a, b) => lastOpened(b) - lastOpened(a)),
+);
+
+const featured = computed(() => {
+  const latest = orderedDocs.value[0];
+  return !query.value && latest && Number.isFinite(lastOpened(latest)) ? latest : null;
+});
+
+const visibleDocs = computed(() => {
+  if (!query.value) return orderedDocs.value;
+
+  return orderedDocs.value.filter((doc) =>
+    doc.title.toLowerCase().includes(query.value) ||
+    doc.extracted_text.some((page) => {
+      const text = Array.isArray(page) ? page.join("") : page?.text ?? page;
+      return String(text ?? "").toLowerCase().includes(query.value);
+    }),
+  );
+});
+
+const pageCount = (doc) =>
+  doc.images.length === 1 ? "1 page" : doc.images.length + " pages";
 
 const formatLastOpened = (value) => {
-  if (!value) return "";
+  if (!value) return "Not opened yet";
 
   const date = new Date(value);
 
-  if (Number.isNaN(date.getTime())) return value;
+  if (Number.isNaN(date.getTime())) return "Not opened yet";
 
   return date.toLocaleString("hu-HU", {
     year: "numeric",
@@ -104,273 +120,320 @@ const deleteDoc = async (document) => {
   }
 };
 </script>
+
 <template>
-  <div class="create">
-    <h1 class="title">Create new study document</h1>
-    <div class="createnew" @click="createNewDoc">
-      <p>+</p>
-    </div>
-  </div>
-  <div class="docs">
-    <h1 class="title">Latest documents</h1>
-    <p v-if="documentsLoadError" class="load-error">{{ documentsLoadError }}</p>
-    <div class="document-div">
-      <div
-        class="doc"
-        v-for="document in documents"
-        :key="document.id"
-        @click="openDocument(document.id)"
-      >
-        <div class="preview">
-          <p class="excerpt" lang="zh">
-            {{ previewText(document.extracted_text) }}
-          </p>
-          <span class="empty-preview">No text yet</span>
-          <span v-if="document.images.length" class="page-count">
-            {{ document.images.length }}
-            {{ document.images.length === 1 ? "page" : "pages" }}
-          </span>
-        </div>
-        <div class="bottom">
-          <div class="text">
-            <p class="doc-title">{{ document.title }}</p>
-            <div class="last-opened">
-              <span>Last Opened:</span>
-              <time :datetime="document.last_opened">
-                {{ formatLastOpened(document.last_opened) }}
-              </time>
-            </div>
-          </div>
-          <div class="opt" @click.stop="deleteDoc(document)">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M4 7h16" />
-              <path d="M10 11v6M14 11v6" />
-              <path d="m5 7 1 13h12l1-13" />
-              <path d="M9 7V4h6v3" />
-            </svg>
-          </div>
-        </div>
+  <main>
+    <div class="heading">
+      <h1>Documents</h1>
+      <div class="actions">
+        <input v-model="search" type="search" placeholder="Search documents" aria-label="Search documents" />
+        <button class="new" @click="createNewDoc">＋ New document</button>
       </div>
     </div>
-  </div>
+    <p v-if="documentsLoadError" role="alert">{{ documentsLoadError }}</p>
+
+    <article v-if="featured" class="hero">
+      <DocumentLandscape featured />
+      <div class="intro">
+        <p class="label">Continue reading</p>
+        <h2 :title="featured.title">{{ featured.title }}</h2>
+        <p class="metadata">
+          {{ pageCount(featured) }} · {{ formatLastOpened(featured.last_opened) }}
+        </p>
+        <button class="open" @click="openDocument(featured.id)">
+          Open document <span aria-hidden="true">→</span>
+        </button>
+      </div>
+      <button class="delete" :aria-label="'Delete ' + featured.title" @click="deleteDoc(featured)">
+        <svg aria-hidden="true"><use href="#delete-document" /></svg>
+      </button>
+    </article>
+
+    <h2 v-if="featured">All documents</h2>
+    <div v-if="visibleDocs.length" class="grid">
+      <article v-for="(doc, index) in visibleDocs" :key="doc.id" class="tile">
+        <button class="document" :title="doc.title" @click="openDocument(doc.id)">
+          <span class="cover">
+            <DocumentLandscape :mirrored="index % 2 === 0" />
+            <span class="cover-title" aria-hidden="true">{{ doc.title }}</span>
+            <span class="badge">{{ pageCount(doc) }}</span>
+          </span>
+          <span class="title">{{ doc.title }}</span>
+          <span class="metadata">{{ formatLastOpened(doc.last_opened) }}</span>
+        </button>
+        <button class="delete" :aria-label="'Delete ' + doc.title" @click="deleteDoc(doc)">
+          <svg aria-hidden="true"><use href="#delete-document" /></svg>
+        </button>
+      </article>
+    </div>
+    <p v-else-if="!featured && !documentsLoadError" class="empty" role="status">
+      {{ !store.documentsLoaded ? "Loading documents…" : query ? "No matching documents" : "No documents yet" }}
+    </p>
+    <svg width="0" height="0" aria-hidden="true">
+      <symbol id="delete-document" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6" />
+      </symbol>
+    </svg>
+  </main>
 </template>
+
 <style scoped>
-.create,
-.docs {
-  width: min(100% - 32px, 960px);
-  margin-inline: auto;
-  margin-top: 20px;
+main {
+  width: min(1080px, 92%);
+  margin: 38px auto;
+  color: #152540;
+  line-height: 1.45;
 }
 
-.title {
-  font-weight: 500;
-  font-size: 20px;
-}
-
-.createnew {
-  width: 150px;
-  height: 200px;
-  border: 2px dashed #cbd5e1;
-  margin-top: 20px;
-  background: #fff;
-  transition:
-    border-color 0.2s ease,
-    background-color 0.2s ease;
+.heading, .actions {
   display: flex;
-  justify-content: center;
   align-items: center;
-  cursor: pointer;
-  border-radius: 5px;
+  gap: 10px;
 }
 
-.createnew:hover {
-  border: 2px dashed oklch(62.248% 0.19971 255.484);
-  background: #f8faff;
+.heading {
+  justify-content: space-between;
+  margin-bottom: 25px;
 }
 
-.createnew p {
-  font-size: 100px;
-  pointer-events: none;
-  font-weight: 100;
-  margin-top: -10px;
-  color: rgba(114, 114, 114, 0.5);
+h1 {
+  font-size: 32px;
+  letter-spacing: -1.3px;
 }
 
-.createnew:hover p {
-  color: oklch(62.248% 0.19971 255.484);
+h2 {
+  margin: 25px 0 14px;
+  font-size: 19px;
+  letter-spacing: -0.4px;
 }
 
-.docs {
-  margin-block: clamp(28px, 5vw, 60px) 32px;
-}
-
-.load-error {
-  margin-top: 12px;
-  color: #b91c1c;
+button, input {
+  border: 0;
+  border-radius: 10px;
   font-size: 14px;
+  color: inherit;
 }
 
-.document-div {
-  margin-top: 20px;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
-  gap: 20px;
-}
-
-.doc {
-  width: 100%;
-  min-height: 340px;
-  box-sizing: border-box;
-  border: 1px solid #e2e8f0;
-  background: #fff;
+button {
+  background: transparent;
+  font-weight: 600;
   cursor: pointer;
-  border-radius: 12px;
+}
+
+button:focus-visible, input:focus-visible {
+  outline: 3px solid #82b0ff;
+  outline-offset: 3px;
+}
+
+input, .new, .open {
+  padding: 12px 16px;
+  white-space: nowrap;
+}
+
+input {
+  min-width: 0;
+  width: 214px;
+  background: #f8fafd;
+  border: 1px solid #dfe7f2;
+}
+
+.new {
+  background: #245cff;
+  color: white;
+}
+
+.new:hover, .open:hover {
+  filter: brightness(.94);
+}
+
+.hero {
   position: relative;
   overflow: hidden;
-  box-shadow: 0 2px 8px rgb(15 23 42 / 0.04);
-  transition:
-    transform 0.18s ease,
-    box-shadow 0.18s ease,
-    border-color 0.18s ease;
+  padding: 32px 40px;
+  background: #15387d;
+  color: white;
+  border-radius: 18px;
 }
 
-.doc:hover {
+.intro {
+  position: relative;
+  width: 58%;
+}
+
+.label {
+  font-size: 11px;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+
+.hero h2 {
+  margin: 9px 0 4px;
+  font-size: 38px;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.metadata {
+  font-size: 13px;
+  color: #63748f;
+  font-weight: 400;
+}
+
+.hero .metadata {
+  color: #dbe8ff;
+}
+
+.open {
+  color: #163f9c;
+  background: white;
+  margin-top: 24px;
+}
+
+.open span {
+  margin-left: 12px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 19px;
+}
+
+.tile {
+  position: relative;
+  border: 1px solid #dfe7f2;
+  border-radius: 16px;
+  box-shadow: 0 4px 15px #25396108;
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.tile:hover {
   transform: translateY(-3px);
-  border-color: #cbd5e1;
   box-shadow: 0 10px 24px rgb(15 23 42 / 0.09);
 }
 
-.text {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+.document {
+  width: 100%;
+  padding: 13px;
+  text-align: left;
 }
 
-.doc-title {
-  width: 100%;
-  white-space: nowrap;
+.cover {
+  display: block;
+  position: relative;
+  height: 137px;
+  border-radius: 12px;
   overflow: hidden;
+  background: #def4ed;
+  color: #176858;
+}
+
+.tile:nth-child(6n + 2) .cover { background: #ffebda; color: #a44d2e; }
+.tile:nth-child(6n + 3) .cover { background: #ede7ff; color: #624491; }
+.tile:nth-child(6n + 4) .cover { background: #ffe6eb; color: #953756; }
+.tile:nth-child(6n + 5) .cover { background: #e0f2fa; color: #1d6380; }
+.tile:nth-child(6n) .cover { background: #fbefd0; color: #905526; }
+
+.cover-title, .title {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.preview {
-  --lines: 8;
-  display: flex;
-  flex-direction: column;
-  padding: 14px;
-  margin: 12px 12px 0;
-  height: 270px;
-  border-radius: 8px;
-  background: #f5f8fc;
-  color: #26364e;
+.cover-title {
+  position: absolute;
+  left: 8%;
+  top: 14%;
+  max-width: 60%;
+  font: 600 25px/1.4 "Songti SC", serif;
 }
 
-.excerpt {
-  font-size: 16px;
-  line-height: 1.65;
-  line-break: strict;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--lines);
-  overflow: hidden;
+.badge {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 4px 9px;
+  font-size: 12px;
+  border-radius: 7px;
+  background: #fffe;
+  color: #213950;
 }
 
-.empty-preview,
-.page-count {
-  color: #596d87;
-  font-size: 13px;
+.title {
+  margin: 14px 34px 4px 5px;
+  font-size: 18px;
 }
 
-.empty-preview {
-  margin: auto;
-}
-.excerpt:not(:empty) + .empty-preview {
-  display: none;
-}
-.page-count {
-  margin-top: auto;
-  padding-top: 8px;
-}
-
-.bottom {
-  width: 90%;
-  margin-left: 5%;
-  margin-top: 5%;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  position: relative;
-}
-
-.last-opened {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  margin-top: 5px;
-  font-size: 11px;
-  color: #64748b;
-}
-
-.last-opened time {
-  color: #334155;
-  padding-bottom: 10px;
-}
-
-.opt {
-  height: 44px;
-  width: 44px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  color: #dc2626;
-  transition:
-    background-color 0.18s ease,
-    color 0.18s ease;
-  margin-bottom: 10px;
-}
-
-.opt svg {
+.document .metadata {
   display: block;
-  stroke: currentColor;
+  margin: 0 32px 3px 5px;
 }
 
-.opt:hover {
-  background: #fee2e2;
+.delete {
+  position: absolute;
+  right: 12px;
+  bottom: 18px;
+  padding: 10px;
+  color: #72829a;
+}
+
+.delete svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.hero .delete {
+  top: 12px;
+  bottom: auto;
+  color: white;
+  background: #13367266;
+}
+
+.delete:hover {
+  color: #bd3445;
+  background: #fff0f0;
+}
+
+.empty {
+  padding: 50px 0;
+  text-align: center;
+  color: #63748f;
+}
+
+[role="alert"] {
   color: #b91c1c;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 850px) {
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .heading { align-items: stretch; flex-direction: column; }
+  input { flex: 1; }
 }
 
 @media (max-width: 600px) {
-  .createnew {
-    width: 100%;
-    height: 92px;
-  }
-  .createnew p {
-    font-size: 64px;
-  }
-  .document-div {
-    gap: 12px;
-  }
-  .doc {
-    min-height: 0;
-  }
-  .preview {
-    --lines: 4;
-    height: 162px;
-  }
+  main { margin: 22px auto; }
+  h1 { font-size: 27px; }
+  input, .new, .open { padding: 11px 9px; font-size: 13px; }
+  .hero { padding: 22px 17px; }
+  .hero h2 { font-size: 27px; }
+  .hero .delete { top: auto; bottom: 12px; }
+  .metadata { font-size: 11px; }
+  .grid { gap: 12px; }
+  .document { padding: 8px; }
+  .cover { height: 112px; }
+  .cover-title { font-size: clamp(14px, 4.3vw, 19px); }
+  .badge { font-size: 10px; right: 6px; bottom: 6px; }
+  .title { font-size: 16px; margin: 10px 30px 2px 0; }
+  .document .metadata { margin: 0; }
+  .tile .delete { padding: 8px; right: 2px; bottom: 20px; }
 }
 </style>

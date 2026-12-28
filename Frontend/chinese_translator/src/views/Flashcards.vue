@@ -1,575 +1,411 @@
 <script setup>
-import { ref, onMounted, onUnmounted, computed, watch } from "vue";
+import { computed, ref } from "vue";
 import { stateStore } from "../store/store";
-import { useRoute } from "vue-router";
-import axios from "axios";
 
 const store = stateStore();
-const route = useRoute();
-const documentsLoadError = ref("");
+const search = ref("");
 
-watch(
-  () => store.user?.id,
-  async (userId) => {
-    if (userId == null) return;
-
-    try {
-      await store.fetchDocuments(userId);
-      documentsLoadError.value = "";
-    } catch (error) {
-      documentsLoadError.value =
-        "Could not load documents. Start the backend and try again.";
-      console.error("Could not fetch documents:", error);
-    }
-  },
-  { immediate: true },
+const sets = computed(() =>
+  store.documents
+    .filter((doc) => doc.flashcard_words.length)
+    .map((doc) => {
+      const cards = doc.flashcard_words;
+      const known = cards.filter((card) => card.known === true).length;
+      const learning = cards.filter((card) => card.known === false).length;
+      const fresh = cards.length - known - learning;
+      return {
+        id: doc.id,
+        title: doc.title,
+        opened: Date.parse(doc.last_opened) || 0,
+        cards,
+        preview: cards.find((card) => card.known !== true) ?? cards[0],
+        known,
+        learning,
+        total: cards.length,
+        counts: `${known} known · ${learning} still learning · ${fresh} new`,
+      };
+    })
+    .sort((a, b) => b.opened - a.opened),
 );
 
-const doc = computed(() => store.getDocumentById(Number(route.params.id)));
+const featured = computed(() =>
+  search.value.trim() ? null : sets.value.find((set) => set.known < set.total),
+);
 
-const filteredList = ref([]);
-const currentWordIndex = ref(0);
-const activeBtnIndex = ref(0);
-const options = ref(["All", "Still learning", "Known"]);
-const flipped = ref(false);
+const visibleSets = computed(() => {
+  const query = search.value.trim().toLowerCase();
+  if (!query) return sets.value;
 
-const currentCard = computed(() => {
-  if (!doc.value || !doc.value.flashcard_words) return null;
-
-  let list;
-  if (activeBtnIndex.value === 0) {
-    list = doc.value.flashcard_words;
-  } else {
-    list = filteredList.value;
-  }
-
-  if (list && list[currentWordIndex.value]) {
-    return list[currentWordIndex.value];
-  }
-  return null;
+  const matches = (text) => text?.toLowerCase().includes(query);
+  return sets.value.filter((set) =>
+    matches(set.title) || set.cards.some((card) =>
+      matches(card.word) || matches(card.pinyin) || matches(card.meaning),
+    ),
+  );
 });
 
-watch(
-  doc,
-  (newDoc) => {
-    if (newDoc && newDoc.flashcard_words) {
-      filteredList.value = [...newDoc.flashcard_words];
-      currentWordIndex.value = 0;
-      activeBtnIndex.value = 0;
-      flipped.value = false;
-    }
-  },
-  { immediate: true },
-);
-
-const setActiveBtnIndex = (index) => {
-  if (!doc.value || !doc.value.flashcard_words) return;
-
-  activeBtnIndex.value = index;
-  if (index == 1) {
-    filteredList.value = doc.value.flashcard_words.filter(
-      (word) => word.known == false,
-    );
-  } else if (index == 2) {
-    filteredList.value = doc.value.flashcard_words.filter(
-      (word) => word.known == true,
-    );
-  } else {
-    filteredList.value = [...doc.value.flashcard_words];
+async function retry() {
+  try {
+    await store.fetchDocuments(store.user.id);
+  } catch (error) {
+    console.error("Could not reload vocabulary:", error);
   }
-  currentWordIndex.value = 0;
-  flipped.value = false;
-};
-
-const getCurrentList = () => {
-  if (!doc.value || !doc.value.flashcard_words) return [];
-  return activeBtnIndex.value == 0
-    ? doc.value.flashcard_words
-    : filteredList.value;
-};
-
-const changeIndex = (dir) => {
-  const currentList = getCurrentList();
-  if (currentList.length === 0) return;
-
-  if (dir == "pos") {
-    if (currentWordIndex.value < currentList.length - 1) {
-      currentWordIndex.value++;
-    }
-  } else {
-    if (currentWordIndex.value > 0) {
-      currentWordIndex.value--;
-    }
-  }
-
-  flipped.value = false;
-};
-
-const handleKeydown = (e) => {
-  if (
-    e.key === "ArrowLeft" ||
-    e.key === "ArrowRight" ||
-    e.key === "ArrowUp" ||
-    e.key === "ArrowDown" ||
-    e.key === " "
-  ) {
-    e.preventDefault();
-  }
-
-  if (e.key == "ArrowLeft") {
-    changeIndex("neg");
-  } else if (e.key == "ArrowRight") {
-    changeIndex("pos");
-  } else if (e.key == "ArrowUp") {
-    flipped.value = false;
-  } else if (e.key == "ArrowDown") {
-    flipped.value = true;
-  } else if (e.key == " ") {
-    flipped.value = !flipped.value;
-  }
-};
-
-const stillLearning = async () => {
-  if (!currentCard.value) return;
-
-  await axios.put(
-    `http://127.0.0.1:8000/edit-flashcard/${currentCard.value.id}`,
-    false,
-    {
-      headers: { "Content-Type": "application/json" },
-    },
-  );
-
-  currentCard.value.known = false;
-
-  if (activeBtnIndex.value !== 0) {
-    setActiveBtnIndex(activeBtnIndex.value);
-  } else {
-    changeIndex("pos");
-  }
-};
-
-const setKnown = async () => {
-  if (!currentCard.value) return;
-
-  await axios.put(
-    `http://127.0.0.1:8000/edit-flashcard/${currentCard.value.id}`,
-    true,
-    {
-      headers: { "Content-Type": "application/json" },
-    },
-  );
-
-  currentCard.value.known = true;
-
-  if (activeBtnIndex.value !== 0) {
-    setActiveBtnIndex(activeBtnIndex.value);
-  } else {
-    changeIndex("pos");
-  }
-};
-
-const shuffle = () => {
-  const currentList = getCurrentList();
-  if (currentList.length === 0) return;
-
-  const shuffled = [...currentList];
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-  }
-
-  if (activeBtnIndex.value === 0) {
-    doc.value.flashcard_words = shuffled;
-    filteredList.value = [...shuffled];
-  } else {
-    filteredList.value = shuffled;
-  }
-
-  currentWordIndex.value = 0;
-  flipped.value = false;
-};
-
-onMounted(() => window.addEventListener("keydown", handleKeydown));
-onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
+}
 </script>
 
 <template>
-  <div v-if="doc" class="content">
-    <div class="top">
-      <h1>Flashcards</h1>
-      <p class="remaining" v-if="activeBtnIndex == 0">
-        {{ currentWordIndex + 1 }} / {{ doc.flashcard_words?.length ?? 0 }}
-      </p>
-      <p class="remaining" v-else>
-        {{ currentWordIndex + 1 }} / {{ filteredList.length }}
-      </p>
-      <div class="filter-group">
-        <button
-          v-for="(option, index) in options"
-          :key="index"
-          class="filterbutton"
-          :class="{ active: index == activeBtnIndex }"
-          @click="setActiveBtnIndex(index)"
-        >
-          {{ option }}
-        </button>
-      </div>
-    </div>
-    <div class="flashcards" v-if="currentCard">
-      <div
-        class="card"
-        :class="{ flipped: flipped }"
-        @click="flipped = !flipped"
-      >
-        <div class="front">
-          <h1 class="word-text">{{ currentCard.word }}</h1>
-        </div>
-        <div class="back">
-          <p class="pinyin">{{ currentCard.pinyin || "pin yin" }}</p>
-          <p class="meaning">{{ currentCard.meaning }}</p>
-          <hr />
-          <p class="example">{{ currentCard.example }}</p>
-          <p class="example-pinyin">{{ currentCard.example_pinyin }}</p>
-          <p class="example-meaning">{{ currentCard.example_meaning }}</p>
+  <main class="vocabulary">
+    <div class="heading">
+      <div>
+        <h1>Vocabulary</h1>
+        <div class="legend">
+          <span>Known</span>
+          <span>Still learning</span>
+          <span>New</span>
         </div>
       </div>
+      <input
+        v-model="search"
+        type="search"
+        placeholder="Search sets or words"
+        aria-label="Search sets or words"
+      />
     </div>
 
-    <div class="progress">
-      <button class="dont-know progressbtn" @click="stillLearning">
-        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path
-            d="M6 6L18 18M18 6L6 18"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-          />
-        </svg>
-        Still learning
-      </button>
-      <div class="center">
-        <button class="shuffle" @click="shuffle">
-          <svg fill="none" stroke="black" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-            ></path>
-          </svg>
-          Shuffle
-        </button>
-      </div>
-      <button class="know progressbtn" @click="setKnown">
-        <svg
-          class="w-4 h-4"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M5 13l4 4L19 7"
-          ></path>
-        </svg>
-        Know
-      </button>
-    </div>
-    <div class="bottom">
-      <button @click="changeIndex('neg')" :disabled="!currentWordIndex">
-        Previous
-      </button>
-      <button
-        @click="changeIndex('pos')"
-        :disabled="currentWordIndex + 1 >= getCurrentList().length"
-      >
-        Next
-      </button>
-    </div>
-  </div>
-  <div v-else class="content empty-state">
-    Select a document from Home to open its vocabulary.
-  </div>
+    <p v-if="!store.documentsLoaded" class="message" role="status">Loading vocabulary…</p>
+    <p v-else-if="store.documentsLoadFailed" class="message" role="alert">
+      Could not load vocabulary. <button @click="retry">Try again</button>
+    </p>
+    <p v-else-if="!sets.length" class="message">
+      Add a word to flashcards while reading a document to start studying.
+    </p>
+    <p v-else-if="!visibleSets.length" class="message" role="status">No matching sets or words.</p>
+
+    <template v-else>
+      <section v-if="featured" class="featured">
+        <div class="intro">
+          <h2>Continue studying</h2>
+          <h3 class="title" :title="featured.title">{{ featured.title }}</h3>
+          <p class="counts">{{ featured.counts }}</p>
+          <RouterLink class="review" :to="`/flashcards/${featured.id}`">
+            Review set <span aria-hidden="true">→</span>
+          </RouterLink>
+        </div>
+        <div class="stack">
+          <strong class="word" lang="zh">{{ featured.preview.word }}</strong>
+          <span class="pinyin">{{ featured.preview.pinyin }}</span>
+        </div>
+      </section>
+
+      <section class="other-sets">
+        <h2>{{ search.trim() ? "Search results" : "All sets" }}</h2>
+        <div class="sets">
+          <RouterLink
+            v-for="set in visibleSets"
+            :key="set.id"
+            class="set"
+            :to="`/flashcards/${set.id}`"
+            :title="set.title"
+          >
+            <div class="cover">
+              <span class="badge">{{ set.total }} {{ set.total === 1 ? "card" : "cards" }}</span>
+              <strong class="word" lang="zh">{{ set.preview.word }}</strong>
+              <span class="pinyin">{{ set.preview.pinyin }}</span>
+            </div>
+            <div class="details">
+              <h3 class="title">{{ set.title }}</h3>
+              <p class="summary">{{ set.known }} / {{ set.total }} known</p>
+              <span aria-hidden="true">→</span>
+            </div>
+            <div class="progress" role="img" :aria-label="set.counts" :title="set.counts">
+              <i class="known" :style="{ width: set.known / set.total * 100 + '%' }"></i>
+              <i class="learning" :style="{ width: set.learning / set.total * 100 + '%' }"></i>
+            </div>
+          </RouterLink>
+        </div>
+      </section>
+    </template>
+  </main>
 </template>
 
 <style scoped>
-.empty-state {
-  justify-content: center;
-  color: #64748b;
+.vocabulary {
+  --known: #255aff;
+  --learning: #f6a832;
+  --new: #cedaeb;
+  width: min(100% - 32px, 1020px);
+  margin: clamp(24px, 4vw, 44px) auto;
+  color: #17253c;
 }
 
-.content {
+.heading, .featured, .legend, .legend span, .review {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  width: 100%;
-  min-height: calc(100dvh - 60px);
-  padding: 0 16px;
-  text-align: center;
+  gap: 14px;
 }
 
-.top {
-  width: 100%;
-  display: flex;
-  justify-content: space-around;
-  margin-top: 20px;
-  flex-wrap: wrap;
-  gap: 15px;
-  max-width: 960px;
-  align-items: center;
-}
-
-.remaining {
-  margin: 0;
+.heading, .featured {
+  justify-content: space-between;
 }
 
 h1 {
+  font-size: 30px;
+  letter-spacing: -1px;
+}
+
+input {
+  width: 220px;
+  padding: 12px 14px;
+  font-size: 14px;
+  border: 1px solid #dbe4f1;
+  background: #f8fafc;
+  border-radius: 10px;
+  opacity: 1;
+}
+
+.legend {
+  margin-top: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #466088;
+}
+
+.legend span {
+  gap: 6px;
+}
+
+.legend span::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--known);
+}
+
+.legend span:nth-child(2)::before {
+  background: var(--learning);
+}
+
+.legend span:last-child::before {
+  background: var(--new);
+}
+
+.featured {
+  background: #173b88;
+  color: white;
+  padding: 32px 40px;
+  min-height: 238px;
+  border-radius: 15px;
+}
+
+.featured h2 {
+  font-size: 14px;
+  font-weight: 500;
+  text-transform: uppercase;
+}
+
+.review {
+  margin-top: 26px;
+  padding: 11px 18px;
+  border: 0;
+  border-radius: 9px;
+  background: white;
+  color: #1945a5;
+  font-size: 15px;
   font-weight: 600;
+  opacity: 1;
 }
 
-.filter-group {
-  background-color: oklch(96.7% 0.003 264.542);
-  display: flex;
-  align-items: center;
-  padding: 7px;
-  border-radius: 8px;
-  gap: 5px;
-}
-
-.filterbutton {
-  padding: 5px 10px;
-  min-height: 40px;
-  border: none;
-  outline: none;
-  cursor: pointer;
-  transition: background-color 0.2s ease;
-  background: none;
-  border-radius: 5px;
-}
-
-.filterbutton.active {
-  background-color: white;
-  box-shadow:
-    0 1px 3px 0 rgb(0 0 0 / 0.1),
-    0 1px 2px -1px rgb(0 0 0 / 0.1);
-}
-
-.flashcards {
-  width: 100%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  margin-top: 10px;
-  perspective: 2000px;
-  padding: 20px 0px;
-}
-
-.card {
-  position: relative;
-  width: min(100%, 760px);
+.stack, .cover {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  min-height: clamp(230px, 100dvh - 330px, 560px);
-  cursor: pointer;
-  transform-style: preserve-3d;
-  transition: transform 0.6s ease;
-  border-radius: 12px;
-  box-shadow: 0px 5px 20px rgba(0, 0, 0, 0.25);
+  place-items: center;
+  align-content: center;
+  gap: 12px;
 }
 
-.card.flipped {
-  transform: rotateY(180deg);
-}
-
-.front,
-.back {
-  grid-area: 1 / 1;
+.stack {
+  flex: 0 0 31%;
   min-width: 0;
-  overflow-wrap: anywhere;
-  padding-block: 16px;
-  border-radius: 12px;
+  height: 149px;
+  margin-right: 50px;
   background: white;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
+  color: #1945a5;
+  border-radius: 12px;
+  transform: rotate(-5deg);
+  box-shadow: 9px 9px #a5c7ff, 18px 18px #578bea;
 }
 
-.front {
-  transform: rotateY(0deg);
+.other-sets h2 {
+  font-size: 17px;
+  margin: 24px 0 14px;
 }
 
-.back {
-  transform: rotateY(180deg);
+.sets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
 }
 
-.word-text {
-  font-size: clamp(30px, 8vw, 100px);
-  color: black;
-  font-weight: normal;
-  word-break: break-word;
-  padding: 20px;
-  text-align: center;
+.set {
+  padding: 13px;
+  border: 1px solid #e1e9f5;
+  border-radius: 15px;
+  box-shadow: 0 4px 12px #16306008;
 }
 
-.pinyin {
-  font-size: clamp(20px, 5vw, 50px);
-  color: #1d5ed7;
-  font-weight: 500;
+.cover {
+  position: relative;
+  height: 146px;
+  border-radius: 9px;
+  background: #e2f5f0;
+  color: #107866;
 }
 
-.meaning {
-  font-size: clamp(20px, 5vw, 50px);
-  margin: 20px;
-  text-align: center;
+.set:nth-child(3n + 2) .cover {
+  background: #fff0e6;
+  color: #b44f19;
 }
 
-hr {
-  width: 80%;
-  opacity: 0.3;
+.set:nth-child(3n) .cover {
+  background: #f0ebff;
+  color: #7553bd;
 }
 
-.example {
-  margin: 20px;
-  font-size: clamp(14px, 3vw, 25px);
-  font-style: italic;
-  word-break: break-word;
-  padding: 0 20px;
-  text-align: center;
+.details {
+  position: relative;
+  padding-right: 26px;
+  margin: 14px 5px;
 }
 
-.example-pinyin {
-  font-style: italic;
-  padding-bottom: 20px;
-}
-
-.example-meaning {
-  padding: 10px 12px;
-  border-left: 3px solid #93b8fc;
-  background: #f3f7ff;
-  line-height: 1.5;
+.details span {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #255aff;
+  font-size: 21px;
 }
 
 .progress {
-  display: flex;
-  width: min(100%, 660px);
-  margin-top: 12px;
-  gap: 12px;
-  justify-content: center;
-}
-
-.progress button {
-  cursor: pointer;
-  border: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
+  height: 7px;
+  margin: 0 5px 5px;
   border-radius: 8px;
-  font-size: 16px;
-  font-weight: 500;
-  width: 100%;
-  height: 50px;
-  transition: background-color 0.2s ease;
-  gap: 8px;
+  display: flex;
+  overflow: hidden;
+  background: var(--new);
 }
 
-.dont-know {
-  background-color: red;
+
+.heading { margin-bottom: 26px; }
+.heading > div, .intro, .set { min-width: 0; }
+a { color: inherit; text-decoration: none; }
+.review { width: fit-content; margin-top: 20px; }
+.review:hover { background: #edf3ff; }
+.set { transition: transform .18s ease, box-shadow .18s ease; }
+.set:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 24px rgb(15 23 42 / 9%);
 }
 
-.dont-know:hover {
-  background-color: rgb(236, 0, 0);
+.title, .word, .pinyin {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.know {
-  background-color: rgb(39, 195, 39);
+.title { font-size: 18px; }
+.featured .title { margin: 8px 0; font-size: 32px; }
+.counts { color: #dbe8ff; font-size: 14px; }
+.summary { color: #466088; margin-top: 4px; font-size: 13px; }
+.word, .pinyin { padding-inline: 8px; }
+.word { font-size: 38px; line-height: 1.15; }
+.pinyin { font-size: 14px; }
+.cover { padding-top: 18px; }
+.known { background: var(--known); }
+.learning { background: var(--learning); }
+.badge {
+  position: absolute;
+  top: 9px;
+  right: 10px;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+  background: #ffffffbf;
 }
 
-.know:hover {
-  background-color: rgb(39, 170, 33);
-}
+.message { padding: 40px 0; text-align: center; color: #466088; }
+.message button { color: #1945a5; cursor: pointer; background: none; border: 0; font: inherit; }
 
-svg {
-  width: 24px;
-  height: 24px;
-}
-
-.center button {
-  color: black;
-  background-color: #f0f0f0;
-}
-
-.center button:hover {
-  background: rgb(221, 221, 221);
-}
-
-.bottom {
-  margin-top: 12px;
-  color: #64748b;
-  margin-bottom: 20px;
-}
-
-.progress > * {
-  flex: 1;
-}
-
-@media (max-width: 620px) {
-  .top {
-    justify-content: space-between;
-    gap: 10px;
+@media (max-width: 820px) {
+  .sets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  h1 {
-    font-size: 24px;
+}
+
+@media (max-width: 580px) {
+  .heading {
+    flex-direction: column;
+    align-items: stretch;
   }
-  .filter-group {
+
+  input {
     width: 100%;
   }
-  .filterbutton {
-    flex: 1 1 auto;
-    padding-inline: 4px;
+
+  .featured {
+    padding: 20px;
+    min-height: 200px;
   }
-  .progress {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
+
+  .featured h2 {
+    font-size: 12px;
   }
-  .center {
-    grid-column: 1 / -1;
-    grid-row: 2;
+
+  .featured .title { font-size: 23px; }
+  .title, .pinyin {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
-  .progress button {
-    font-size: 14px;
-    gap: 4px;
-    min-height: 44px;
-    height: auto;
+  .stack .pinyin { padding-inline: 3px; }
+  .counts, .pinyin, .summary { font-size: 12px; }
+  .word { font-size: clamp(22px, 6vw, 30px); }
+  .title { font-size: 16px; }
+  .details { margin: 12px 2px; padding-right: 20px; }
+  .badge { font-size: 10px; top: 6px; right: 6px; }
+
+  .review {
+    padding: 10px;
+    font-size: 13px;
   }
-  .card {
-    min-height: clamp(210px, 100dvh - 424px, 420px);
+
+  .stack {
+    flex-basis: 33%;
+    height: 100px;
+    margin-right: 10px;
+    box-shadow: 5px 5px #a5c7ff, 10px 10px #578bea;
   }
-  .example {
-    padding: 0;
-    margin: 12px;
+
+  .sets {
+    gap: 10px;
   }
-  .bottom {
-    margin-block: 12px;
+
+  .set {
+    padding: 8px;
+  }
+
+  .cover {
+    height: 120px;
+    padding-top: 18px;
   }
 }
 
-.bottom button {
-  min-height: 44px;
-  padding: 0 20px;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  font-size: 16px;
-}
-.bottom button:disabled {
-  cursor: default;
+@media (max-width: 360px) {
+  .sets { grid-template-columns: 1fr; }
 }
 </style>

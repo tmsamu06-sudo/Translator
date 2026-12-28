@@ -35,6 +35,7 @@ export const stateStore = defineStore("stateStore", {
       user: null,
       documents: [],
       documentsLoaded: false,
+      documentsLoadFailed: false,
       activeDocumentId: null,
     };
   },
@@ -51,6 +52,7 @@ export const stateStore = defineStore("stateStore", {
 
     async fetchDocuments(userId) {
       this.documentsLoaded = false;
+      this.documentsLoadFailed = false;
       try {
         const response = await axios.get(
           "http://127.0.0.1:8000/get-documents",
@@ -67,6 +69,9 @@ export const stateStore = defineStore("stateStore", {
         }));
 
         return this.documents;
+      } catch (error) {
+        this.documentsLoadFailed = true;
+        throw error;
       } finally {
         this.documentsLoaded = true;
       }

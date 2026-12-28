@@ -259,7 +259,8 @@ const addToFlashcards = async () => {
     wordObject,
   );
 
-  doc.value.flashcard_words.push(wordObject);
+  const document = store.getDocumentById(wordObject.document_id);
+  document?.flashcard_words.unshift({ ...wordObject, id: response.data.id });
 };
 
 const removeImgWithText = async (index) => {
@@ -1108,7 +1109,7 @@ svg {
 
   .left {
     position: sticky;
-    top: 0;
+    top: 60px;
     border-top: none;
     border-bottom: 1px solid #ddd;
     z-index: 2;
