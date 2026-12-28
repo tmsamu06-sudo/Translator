@@ -10,6 +10,19 @@ const route = useRoute();
 
 const doc = computed(() => store.getDocumentById(Number(route.params.id)));
 const activeIndex = ref(0);
+const imageList = ref(null);
+
+watch(
+  activeIndex,
+  () => {
+    imageList.value?.querySelector(".active")?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    });
+  },
+  { flush: "post" },
+);
+
 const editableText = ref("");
 const saving = ref(false);
 const saveError = ref("");
@@ -51,11 +64,20 @@ const pendingPreview = ref("");
 const imageError = ref("");
 const deleting = ref(false);
 
-const getPicture = async (event) => {
-  const file = event.target.files[0];
-  event.target.value = "";
+const dragging = ref(false);
+const uploadDisabled = computed(
+  () => !!pendingPreview.value || deleting.value || editMode.value,
+);
+
+const uploadImage = async (files) => {
+  dragging.value = false;
   const document = doc.value;
-  if (!file || !document || pendingPreview.value || deleting.value) return;
+  if (!document || uploadDisabled.value || !files.length) return;
+  const file = files[0];
+  if (files.length !== 1 || !file.type.startsWith("image/")) {
+    imageError.value = "Choose one image file at a time.";
+    return;
+  }
 
   imageError.value = "";
   const url = URL.createObjectURL(file);
@@ -148,9 +170,10 @@ const selectWord = async (index) => {
     });
     selected.analysis = typeof data === "string" ? JSON.parse(data) : data;
   } catch (error) {
-    selected.error = error.response?.status === 429
-      ? "AI rate limit reached. Please try again later."
-      : "Could not analyze this word. Select it again to retry.";
+    selected.error =
+      error.response?.status === 429
+        ? "AI rate limit reached. Please try again later."
+        : "Could not analyze this word. Select it again to retry.";
   }
 };
 
@@ -223,12 +246,19 @@ const saveText = async (remove = false) => {
   }
 };
 
-const addToFlashcards = () => {
+const addToFlashcards = async () => {
   const wordObject = {
+    document_id: doc.value.id,
     ...selection.value.analysis,
     word: selection.value.word,
     known: null,
   };
+
+  const response = await axios.post(
+    "http://127.0.0.1:8000/create-flashcard",
+    wordObject,
+  );
+
   doc.value.flashcard_words.push(wordObject);
 };
 
@@ -264,38 +294,27 @@ const removeImgWithText = async (index) => {
   <div v-if="doc" class="content">
     <div class="left">
       <p class="preview-text">Image Preview</p>
-      <div
-        v-for="(image, index) in doc.images"
-        :key="image.id ?? image.url"
-        class="image_preview"
-        :class="{ active: index === activeIndex }"
-        @click="addActive(index)"
-      >
-        <img :src="image.url" :alt="`Page ${index + 1}`" />
-        <button
-          class="delete"
-          :disabled="!!pendingPreview || deleting || editMode"
-          aria-label="Delete image"
-          @click.stop="removeImgWithText(index)"
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="M6 6 L18 18" />
-            <path d="M18 6 L6 18" />
-          </svg>
-        </button>
-      </div>
       <label for="file_upload">
-        <div class="image-upload">
+        <div
+          class="image-upload"
+          :class="{
+            dragging: dragging && !uploadDisabled,
+            disabled: uploadDisabled,
+          }"
+          @dragover.prevent="dragging = true"
+          @dragleave="dragging = false"
+          @drop.prevent="uploadImage($event.dataTransfer.files)"
+        >
+          <input
+            id="file_upload"
+            type="file"
+            accept="image/*"
+            :disabled="uploadDisabled"
+            @change="
+              uploadImage($event.target.files);
+              $event.target.value = '';
+            "
+          />
           <svg
             viewBox="-2.4 -2.4 28.80 28.80"
             fill="none"
@@ -318,18 +337,46 @@ const removeImgWithText = async (index) => {
             alt=""
           />
           <span class="upload-text" role="status">{{
-            pendingPreview ? "Processing…" : "Upload image"
+            pendingPreview
+              ? "Processing…"
+              : dragging && !uploadDisabled
+                ? "Drop image here"
+                : "Click or drop an image"
           }}</span>
         </div>
       </label>
-      <input
-        type="file"
-        name=""
-        id="file_upload"
-        accept="image/*"
-        :disabled="!!pendingPreview || deleting || editMode"
-        @change="getPicture"
-      />
+      <div class="image-list" ref="imageList">
+        <div
+          v-for="(image, index) in doc.images"
+          :key="image.id ?? image.url"
+          class="image_preview"
+          :class="{ active: index === activeIndex }"
+          @click="addActive(index)"
+        >
+          <img :src="image.url" :alt="`Page ${index + 1}`" />
+          <button
+            class="delete"
+            :disabled="!!pendingPreview || deleting || editMode"
+            aria-label="Delete image"
+            @click.stop="removeImgWithText(index)"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M6 6 L18 18" />
+              <path d="M18 6 L6 18" />
+            </svg>
+          </button>
+        </div>
+      </div>
     </div>
     <div class="center">
       <div v-if="!editMode" class="arrows">
@@ -427,7 +474,7 @@ const removeImgWithText = async (index) => {
       </div>
       <p v-if="imageError" role="alert">{{ imageError }}</p>
       <p v-if="saveError" role="alert">{{ saveError }}</p>
-      <div v-if="doc.extracted_text.length && editMode == false">
+      <div class="pages" v-if="doc.extracted_text.length && !editMode">
         <div
           class="extracted-text"
           v-for="(text, index) in doc.extracted_text"
@@ -496,8 +543,12 @@ const removeImgWithText = async (index) => {
             <section>
               <h3>Example sentence</h3>
               <p class="example" lang="zh">{{ selection.analysis.example }}</p>
-              <p class="pronunciation">{{ selection.analysis.example_pinyin }}</p>
-              <p class="translation" lang="hu">{{ selection.analysis.example_meaning }}</p>
+              <p class="pronunciation">
+                {{ selection.analysis.example_pinyin }}
+              </p>
+              <p class="translation" lang="hu">
+                {{ selection.analysis.example_meaning }}
+              </p>
             </section>
           </template>
           <div class="down">
@@ -540,7 +591,25 @@ const removeImgWithText = async (index) => {
 }
 
 .left {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.left label {
+  order: 1;
+  flex-shrink: 0;
+  padding-bottom: 16px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.image-list {
+  flex: 1;
   overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 16px;
+  padding-bottom: 12px;
 }
 
 .preview-text {
@@ -580,7 +649,23 @@ const removeImgWithText = async (index) => {
   cursor: default;
 }
 
-.image-upload:hover {
+.image-upload > * {
+  pointer-events: none;
+}
+
+.image-upload.disabled {
+  cursor: not-allowed;
+}
+
+.image-upload:focus-within,
+.image-upload.dragging {
+  background: #eff6ff;
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.image-upload:not(.disabled):hover,
+.image-upload.dragging {
   border-color: oklch(62.248% 0.19971 255.484);
 }
 
@@ -591,22 +676,27 @@ svg {
   margin-top: 15px;
 }
 
-.image-upload:hover svg {
+.image-upload:not(.disabled):hover svg,
+.image-upload.dragging svg {
   stroke: oklch(62.248% 0.19971 255.484);
 }
 
-.image-upload:hover .upload-text {
+.image-upload:not(.disabled):hover .upload-text,
+.image-upload.dragging .upload-text {
   color: oklch(62.248% 0.19971 255.484);
 }
 
 .upload-text {
   text-align: center;
   font-size: 14px;
-  color: oklch(71.547% 0.00008 271.152);
+  color: #52647c;
 }
 
 #file_upload {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
 }
 
 .image_preview {
@@ -655,7 +745,8 @@ svg {
   border-left: 1px solid rgba(110, 110, 110, 0.3);
   border-right: 1px solid rgba(110, 110, 110, 0.3);
   overflow: auto;
-  padding: clamp(20px, 5vh, 60px) clamp(52px, 6vw, 150px);
+  --gutter: clamp(52px, 6vw, 150px);
+  padding: clamp(20px, 5vh, 60px) var(--gutter);
   position: relative;
 }
 
@@ -747,22 +838,21 @@ svg {
 }
 
 .arrows {
-  width: 100%;
+  position: sticky;
+  top: 50%;
+  z-index: 1;
+  height: 0;
+  margin-inline: calc(-1 * var(--gutter));
   display: flex;
   justify-content: space-between;
   align-items: center;
-  position: absolute;
-  left: 0;
-  top: 50%;
   pointer-events: none;
 }
 
-.arrows * {
-  pointer-events: auto;
-}
-
 .arrow {
+  pointer-events: auto;
   width: 44px;
+  height: 44px;
   padding: 8px;
   cursor: pointer;
   margin: 0;
@@ -954,16 +1044,18 @@ svg {
 @media (max-width: 960px) {
   .content {
     grid-template-columns: minmax(0, 1fr) 256px;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
   }
 
   .left {
     grid-column: 1 / -1;
-    display: flex;
+    grid-row: 2;
+    flex-direction: row;
     align-items: center;
-    gap: 20px;
-    padding: 18px 20px 12px;
-    border-bottom: 1px solid #ddd;
+    padding-left: 16px;
+    min-height: 126px;
+    background: white;
+    border-top: 1px solid #ddd;
   }
 
   .preview-text {
@@ -971,10 +1063,17 @@ svg {
   }
   .left label,
   .image_preview {
-    flex: 0 0 128px;
+    flex: 0 0 min(128px, 36vw);
   }
   .left label {
-    order: -1;
+    order: 0;
+    padding: 0;
+    border: none;
+  }
+  .image-list {
+    display: flex;
+    gap: 20px;
+    padding: 18px 20px 12px;
   }
   .image-upload,
   .image_preview {
@@ -1001,23 +1100,45 @@ svg {
 
 @media (max-width: 700px), (max-height: 520px) and (max-width: 960px) {
   .content {
-    display: block;
+    display: flex;
+    flex-direction: column;
     height: auto;
     min-height: calc(100dvh - 60px);
+  }
+
+  .left {
+    position: sticky;
+    top: 0;
+    border-top: none;
+    border-bottom: 1px solid #ddd;
+    z-index: 2;
   }
 
   .center {
     padding: 16px;
     border-right: none;
     border-bottom: 1px solid #ddd;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .center .top {
+    grid-row: 1;
+  }
+  .center .pages,
+  .arrows {
+    grid-area: 4 / 1;
   }
 
   .arrows {
     position: static;
-    order: 1;
-    margin-top: 8px;
+    align-self: center;
+    margin-inline: -16px;
+  }
+
+  .pages {
+    margin-inline: 28px;
+    min-height: 48px;
   }
 
   .extracted-text {
@@ -1025,10 +1146,28 @@ svg {
     overflow-y: auto;
   }
 
-  .right-content { padding: 18px 16px; }
-  .details section { margin-top: 16px; padding-top: 14px; }
-  .no-word { flex-direction: row; gap: 8px; }
-  .no-word svg { margin: 0; width: 28px; }
-  .no-word span { margin: 0; }
+  .right {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .right-content {
+    padding: 18px 16px;
+  }
+  .details section {
+    margin-top: 16px;
+    padding-top: 14px;
+  }
+  .no-word {
+    flex-direction: row;
+    gap: 8px;
+  }
+  .no-word svg {
+    margin: 0;
+    width: 28px;
+  }
+  .no-word span {
+    margin: 0;
+  }
 }
 </style>

@@ -2,9 +2,29 @@
 import { ref, onMounted, onUnmounted, computed, watch } from "vue";
 import { stateStore } from "../store/store";
 import { useRoute } from "vue-router";
+import axios from "axios";
 
 const store = stateStore();
 const route = useRoute();
+const documentsLoadError = ref("");
+
+watch(
+  () => store.user?.id,
+  async (userId) => {
+    if (userId == null) return;
+
+    try {
+      await store.fetchDocuments(userId);
+      documentsLoadError.value = "";
+    } catch (error) {
+      documentsLoadError.value =
+        "Could not load documents. Start the backend and try again.";
+      console.error("Could not fetch documents:", error);
+    }
+  },
+  { immediate: true },
+);
+
 const doc = computed(() => store.getDocumentById(Number(route.params.id)));
 
 const filteredList = ref([]);
@@ -109,8 +129,16 @@ const handleKeydown = (e) => {
   }
 };
 
-const stillLearning = () => {
+const stillLearning = async () => {
   if (!currentCard.value) return;
+
+  await axios.put(
+    `http://127.0.0.1:8000/edit-flashcard/${currentCard.value.id}`,
+    false,
+    {
+      headers: { "Content-Type": "application/json" },
+    },
+  );
 
   currentCard.value.known = false;
 
@@ -121,8 +149,16 @@ const stillLearning = () => {
   }
 };
 
-const setKnown = () => {
+const setKnown = async () => {
   if (!currentCard.value) return;
+
+  await axios.put(
+    `http://127.0.0.1:8000/edit-flashcard/${currentCard.value.id}`,
+    true,
+    {
+      headers: { "Content-Type": "application/json" },
+    },
+  );
 
   currentCard.value.known = true;
 
@@ -194,6 +230,8 @@ onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
           <p class="meaning">{{ currentCard.meaning }}</p>
           <hr />
           <p class="example">{{ currentCard.example }}</p>
+          <p class="example-pinyin">{{ currentCard.example_pinyin }}</p>
+          <p class="example-meaning">{{ currentCard.example_meaning }}</p>
         </div>
       </div>
     </div>
@@ -241,8 +279,15 @@ onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
       </button>
     </div>
     <div class="bottom">
-      <button @click="changeIndex('neg')" :disabled="!currentWordIndex">Previous</button>
-      <button @click="changeIndex('pos')" :disabled="currentWordIndex + 1 >= getCurrentList().length">Next</button>
+      <button @click="changeIndex('neg')" :disabled="!currentWordIndex">
+        Previous
+      </button>
+      <button
+        @click="changeIndex('pos')"
+        :disabled="currentWordIndex + 1 >= getCurrentList().length"
+      >
+        Next
+      </button>
     </div>
   </div>
   <div v-else class="content empty-state">
@@ -374,7 +419,8 @@ h1 {
 
 .pinyin {
   font-size: clamp(20px, 5vw, 50px);
-  color: rgb(82, 82, 82);
+  color: #1d5ed7;
+  font-weight: 500;
 }
 
 .meaning {
@@ -395,6 +441,18 @@ hr {
   word-break: break-word;
   padding: 0 20px;
   text-align: center;
+}
+
+.example-pinyin {
+  font-style: italic;
+  padding-bottom: 20px;
+}
+
+.example-meaning {
+  padding: 10px 12px;
+  border-left: 3px solid #93b8fc;
+  background: #f3f7ff;
+  line-height: 1.5;
 }
 
 .progress {
@@ -457,19 +515,50 @@ svg {
   margin-bottom: 20px;
 }
 
-.progress > * { flex: 1; }
+.progress > * {
+  flex: 1;
+}
 
 @media (max-width: 620px) {
-  .top { justify-content: space-between; gap: 10px; }
-  h1 { font-size: 24px; }
-  .filter-group { width: 100%; }
-  .filterbutton { flex: 1 1 auto; padding-inline: 4px; }
-  .progress { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .center { grid-column: 1 / -1; grid-row: 2; }
-  .progress button { font-size: 14px; gap: 4px; min-height: 44px; height: auto; }
-  .card { min-height: clamp(210px, 100dvh - 424px, 420px); }
-  .example { padding: 0; margin: 12px; }
-  .bottom { margin-block: 12px; }
+  .top {
+    justify-content: space-between;
+    gap: 10px;
+  }
+  h1 {
+    font-size: 24px;
+  }
+  .filter-group {
+    width: 100%;
+  }
+  .filterbutton {
+    flex: 1 1 auto;
+    padding-inline: 4px;
+  }
+  .progress {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .center {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .progress button {
+    font-size: 14px;
+    gap: 4px;
+    min-height: 44px;
+    height: auto;
+  }
+  .card {
+    min-height: clamp(210px, 100dvh - 424px, 420px);
+  }
+  .example {
+    padding: 0;
+    margin: 12px;
+  }
+  .bottom {
+    margin-block: 12px;
+  }
 }
 
 .bottom button {
@@ -480,5 +569,7 @@ svg {
   cursor: pointer;
   font-size: 16px;
 }
-.bottom button:disabled { cursor: default; }
+.bottom button:disabled {
+  cursor: default;
+}
 </style>

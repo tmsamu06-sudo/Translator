@@ -1,4 +1,4 @@
-from fastapi import FastAPI, File, UploadFile, HTTPException, status
+from fastapi import FastAPI, File, Body, UploadFile, HTTPException, status
 from pydantic import BaseModel, EmailStr
 from datetime import datetime
 from fastapi.middleware.cors import CORSMiddleware
@@ -356,43 +356,72 @@ async def get_documents(user_id: int):
                 d.user_id,
                 d.title,
                 d.last_opened,
-
                 (
-                    SELECT json_agg(
-                        json_build_object(
-                            'id', di.id,
-                            'data', encode(di.image_url, 'base64'),
-                            'text', COALESCE((
-                                SELECT et.extracted_text FROM extracted_texts et
-                                WHERE et.document_id = d.id AND et.page_number = di.page_number
-                                ORDER BY et.id DESC LIMIT 1
-                            ), '')
-                        ) ORDER BY di.page_number, di.id
+                    SELECT COALESCE(
+                        json_agg(
+                            json_build_object(
+                                'id', di.id,
+                                'data', replace(encode(di.image_url, 'base64'), E'\n', ''),
+                                'text', COALESCE((
+                                    SELECT et.extracted_text
+                                    FROM extracted_texts AS et
+                                    WHERE et.document_id = d.id
+                                      AND et.page_number = di.page_number
+                                    ORDER BY et.id DESC
+                                    LIMIT 1
+                                ), '')
+                            ) ORDER BY di.page_number, di.id
+                        ),
+                        '[]'::json
                     )
                     FROM (
-                        SELECT MIN(id) AS id, page_number, image_url::bytea AS image_url
+                        SELECT DISTINCT ON (page_number)
+                            id,
+                            page_number,
+                            image_url::bytea AS image_url
                         FROM document_images
                         WHERE document_id = d.id
-                        GROUP BY page_number, image_url::bytea
+                        ORDER BY page_number, id ASC
                     ) AS di
-                ) AS pages
+                ) AS pages,
+                (
+                    SELECT COALESCE(
+                        json_agg(
+                            json_build_object(
+                                'id', f.id,
+                                'document_id', f.document_id,
+                                'word', f.word,
+                                'pinyin', f.pinyin,
+                                'meaning', f.meaning,
+                                'example', f.example,
+                                'example_pinyin', f.example_pinyin,
+                                'example_meaning', f.example_meaning,
+                                'known', f.known,
+                                'created_at', f.created_at
+                            ) ORDER BY f.created_at DESC, f.id DESC
+                        ),
+                        '[]'::json
+                    )
+                    FROM flashcards AS f
+                    WHERE f.document_id = d.id
+                ) AS flashcard_words
             FROM documents AS d
             WHERE d.user_id = %s
             ORDER BY d.last_opened DESC;
             """,
             (user_id,),
         )
-
         doc_rows = cur.fetchall()
+
     return [
         {
             "id": row[0],
             "user_id": row[1],
             "title": row[2],
             "last_opened": row[3],
-            "images": [image_preview(image) for image in row[4] or []],
-            "extracted_text": [page["text"].split() for page in row[4] or []],
-            "flashcard_words": [],
+            "images": [image_preview(image) for image in (row[4] or [])],
+            "extracted_text": [page["text"].split() for page in (row[4] or [])],
+            "flashcard_words": row[5] or [],
         }
         for row in doc_rows
     ]
@@ -474,7 +503,7 @@ class WordRequest(BaseModel):
 
 
 @app.post("/analyze-word")
-def analyze_word(data: WordRequest):
+async def analyze_word(data: WordRequest):
     user_prompt = f"""
     Selected word: {data.word}
     Context: {data.context}
@@ -482,14 +511,14 @@ def analyze_word(data: WordRequest):
 
     try:
         response = client.with_options(max_retries=0).chat.completions.create(
-            model="qwen/qwen3.8-27b",
+            model="openai/gpt-oss-120b",
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
             ],
             temperature=0.2,
             max_completion_tokens=256,
-            reasoning_effort="none",
+            reasoning_effort="low",
             response_format={"type": "json_object"},
         )
     except RateLimitError as exc:
@@ -498,3 +527,74 @@ def analyze_word(data: WordRequest):
         ) from exc
 
     return response.choices[0].message.content
+
+
+###Create flashcard
+class Flashcard(BaseModel):
+    document_id: int
+    word: str
+    pinyin: str
+    meaning: str
+    example: str
+    example_pinyin: str
+    example_meaning: str
+    known: bool | None
+
+
+@app.post("/create-flashcard")
+async def create_flashcard(flashcard: Flashcard):
+    with transaction() as cur:
+        cur.execute(
+            """
+            INSERT INTO flashcards (
+                document_id,
+                word,
+                pinyin,
+                meaning,
+                example,
+                example_pinyin,
+                example_meaning,
+                known,
+                created_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
+            RETURNING id
+            """,
+            (
+                flashcard.document_id,
+                flashcard.word,
+                flashcard.pinyin,
+                flashcard.meaning,
+                flashcard.example,
+                flashcard.example_pinyin,
+                flashcard.example_meaning,
+                flashcard.known,
+            ),
+        )
+
+        card = cur.fetchone()
+
+        if not card:
+            return {"error": "Could not create flashcard"}
+
+        return {"message": "Flashcard created", "id": card[0]}
+
+
+@app.put("/edit-flashcard/{flashcard_id}")
+async def edit_flashcard(flashcard_id: int, known: bool | None = Body(default=None)):
+    with transaction() as cur:
+        cur.execute(
+            """UPDATE flashcards SET known = %s WHERE id = %s RETURNING known""",
+            (known, flashcard_id),
+        )
+
+        edited = cur.fetchone()
+        if edited is None:
+            raise HTTPException(status_code=404, detail="Document not found")
+
+    return {"known": edited[0]}
+
+
+@app.delete("/delete-flashcard/{flashcard_id}")
+async def delete_flashcard(flashcard_id: int):
+    pass
