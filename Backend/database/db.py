@@ -1,15 +1,15 @@
 import os
-from contextlib import closing, contextmanager
+from contextlib import asynccontextmanager
 
-import psycopg2
+import psycopg
 from dotenv import load_dotenv
 
 load_dotenv()
 
 
-@contextmanager
-def transaction():
-    connection = psycopg2.connect(
+@asynccontextmanager
+async def transaction():
+    connection = await psycopg.AsyncConnection.connect(
         host=os.getenv("DB_HOST"),
         dbname=os.getenv("DB_NAME"),
         user=os.getenv("DB_USER"),
@@ -17,5 +17,5 @@ def transaction():
         port=os.getenv("DB_PORT"),
     )
 
-    with closing(connection), connection, connection.cursor() as cursor:
+    async with connection, connection.cursor() as cursor:
         yield cursor

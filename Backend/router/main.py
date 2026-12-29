@@ -2,8 +2,9 @@ from fastapi import FastAPI, File, Body, UploadFile, HTTPException, status
 from pydantic import BaseModel, EmailStr
 from datetime import datetime
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 from pwdlib import PasswordHash
-import psycopg2
+import psycopg
 from groq import Groq, RateLimitError
 from dotenv import load_dotenv
 import os
@@ -87,12 +88,14 @@ async def upload_file(
 
     contents = await file.read()
 
-    with transaction() as cur:
-        cur.execute("SELECT id FROM documents WHERE id = %s FOR UPDATE", (document_id,))
-        if cur.fetchone() is None:
+    async with transaction() as cur:
+        await cur.execute(
+            "SELECT id FROM documents WHERE id = %s FOR UPDATE", (document_id,)
+        )
+        if await cur.fetchone() is None:
             raise HTTPException(status_code=404, detail="Document not found")
 
-        cur.execute(
+        await cur.execute(
             """
             SELECT di.id, di.page_number, et.extracted_text
             FROM document_images di
@@ -100,34 +103,36 @@ async def upload_file(
             WHERE di.document_id = %s AND di.image_url::bytea = %s
             ORDER BY di.page_number, di.id, et.id DESC LIMIT 1
             """,
-            (document_id, psycopg2.Binary(contents)),
+            (document_id, psycopg.Binary(contents)),
         )
-        existing = cur.fetchone()
+        existing = await cur.fetchone()
         if existing:
             image_id, page, text = existing
             if text is not None:
                 return {"image_id": image_id, "result": text.split()}
         else:
-            cur.execute(
+            await cur.execute(
                 """
                 SELECT GREATEST(%s, COALESCE(MAX(page_number), -1) + 1)
                 FROM document_images WHERE document_id = %s
                 """,
                 (page, document_id),
             )
-            page = cur.fetchone()[0]
-            cur.execute(
+            page = (await cur.fetchone())[0]
+            await cur.execute(
                 """
                 INSERT INTO document_images(document_id, image_url, created_at, page_number)
                 VALUES (%s, %s, %s, %s) RETURNING id
                 """,
-                (document_id, psycopg2.Binary(contents), datetime.now(), page),
+                (document_id, psycopg.Binary(contents), datetime.now(), page),
             )
-            image_id = cur.fetchone()[0]
+            image_id = (await cur.fetchone())[0]
 
-        img = cv2.imdecode(np.frombuffer(contents, np.uint8), cv2.IMREAD_COLOR)
-        result = extract(img)
-        cur.execute(
+        img = await run_in_threadpool(
+            cv2.imdecode, np.frombuffer(contents, np.uint8), cv2.IMREAD_COLOR
+        )
+        result = await run_in_threadpool(extract, img)
+        await cur.execute(
             """
             INSERT INTO extracted_texts(document_id, page_number, extracted_text)
             VALUES (%s, %s, %s)
@@ -142,8 +147,8 @@ class PageText(BaseModel):
     text: str
 
 
-def lock_image_page(cur, image_id: int, user_id: int):
-    cur.execute(
+async def lock_image_page(cur, image_id: int, user_id: int):
+    await cur.execute(
         """
         SELECT di.document_id, di.page_number
         FROM document_images di JOIN documents d ON d.id = di.document_id
@@ -152,7 +157,7 @@ def lock_image_page(cur, image_id: int, user_id: int):
         """,
         (image_id, user_id),
     )
-    page = cur.fetchone()
+    page = await cur.fetchone()
     if page is None:
         raise HTTPException(status_code=404, detail="Image not found")
     return page
@@ -163,9 +168,9 @@ async def update_text(image_id: int, user_id: int, body: PageText):
     if not body.text.strip():
         raise HTTPException(status_code=422, detail="Text cannot be empty")
 
-    with transaction() as cur:
-        page = lock_image_page(cur, image_id, user_id)
-        cur.execute(
+    async with transaction() as cur:
+        page = await lock_image_page(cur, image_id, user_id)
+        await cur.execute(
             """
             UPDATE extracted_texts SET extracted_text = %s
             WHERE document_id = %s AND page_number = %s
@@ -173,7 +178,7 @@ async def update_text(image_id: int, user_id: int, body: PageText):
             (body.text, *page),
         )
         if cur.rowcount == 0:
-            cur.execute(
+            await cur.execute(
                 """
                 INSERT INTO extracted_texts(document_id, page_number, extracted_text)
                 VALUES (%s, %s, %s)
@@ -185,9 +190,9 @@ async def update_text(image_id: int, user_id: int, body: PageText):
 
 @app.delete("/images/{image_id}/text")
 async def delete_text(image_id: int, user_id: int):
-    with transaction() as cur:
-        page = lock_image_page(cur, image_id, user_id)
-        cur.execute(
+    async with transaction() as cur:
+        page = await lock_image_page(cur, image_id, user_id)
+        await cur.execute(
             "DELETE FROM extracted_texts WHERE document_id = %s AND page_number = %s",
             page,
         )
@@ -196,8 +201,8 @@ async def delete_text(image_id: int, user_id: int):
 
 @app.delete("/delete-image/{image_id}")
 async def delete_image(image_id: int):
-    with transaction() as cur:
-        cur.execute(
+    async with transaction() as cur:
+        await cur.execute(
             """
             DELETE FROM document_images di USING document_images target
             WHERE target.id = %s AND di.document_id = target.document_id
@@ -207,10 +212,10 @@ async def delete_image(image_id: int):
             """,
             (image_id,),
         )
-        deleted = cur.fetchone()
+        deleted = await cur.fetchone()
         if deleted is None:
             raise HTTPException(status_code=404, detail="Image not found")
-        cur.execute(
+        await cur.execute(
             """
             DELETE FROM extracted_texts et
             WHERE et.document_id = %s AND et.page_number = %s
@@ -237,13 +242,13 @@ class RegUser(BaseModel):
 
 @app.post("/register")
 async def register(user: RegUser):
-    pwd = password_hasher.hash(user.password)
+    pwd = await run_in_threadpool(password_hasher.hash, user.password)
     user.password = pwd
 
-    with transaction() as cur:
-        cur.execute("SELECT * FROM users WHERE email = %s", (user.email,))
+    async with transaction() as cur:
+        await cur.execute("SELECT * FROM users WHERE email = %s", (user.email,))
 
-        existing_user = cur.fetchone()
+        existing_user = await cur.fetchone()
 
         if existing_user:
             raise HTTPException(
@@ -251,7 +256,7 @@ async def register(user: RegUser):
                 detail="Email address already in use",
             )
 
-        cur.execute(
+        await cur.execute(
             """
             INSERT INTO users(
                 profile_picture,
@@ -265,7 +270,7 @@ async def register(user: RegUser):
             (user.profile_picture, user.name, user.email, user.password),
         )
 
-        created_user = cur.fetchone()
+        created_user = await cur.fetchone()
     return {
         "message": "User created successfully",
         "user": {
@@ -285,16 +290,18 @@ class LogUser(BaseModel):
 
 @app.post("/login")
 async def login(user: LogUser):
-    with transaction() as cur:
-        cur.execute("SELECT * FROM users WHERE email = %s", (user.email,))
-        existing_user = cur.fetchone()
+    async with transaction() as cur:
+        await cur.execute("SELECT * FROM users WHERE email = %s", (user.email,))
+        existing_user = await cur.fetchone()
 
     if not existing_user:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="User not found"
         )
 
-    correct_password = password_hasher.verify(user.password, existing_user[-1])
+    correct_password = await run_in_threadpool(
+        password_hasher.verify, user.password, existing_user[-1]
+    )
     if not correct_password:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid password"
@@ -319,8 +326,8 @@ class Document(BaseModel):
 
 @app.post("/create-document")
 async def create_document(doc: Document):
-    with transaction() as cur:
-        cur.execute(
+    async with transaction() as cur:
+        await cur.execute(
             """
             INSERT INTO documents(
                 title,
@@ -333,7 +340,7 @@ async def create_document(doc: Document):
             (doc.title, doc.user_id, doc.last_opened),
         )
 
-        created_document = cur.fetchone()
+        created_document = await cur.fetchone()
     return {
         "message": "Document created",
         "doc": {
@@ -349,8 +356,8 @@ async def create_document(doc: Document):
 ### Get document
 @app.get("/get-documents")
 async def get_documents(user_id: int):
-    with transaction() as cur:
-        cur.execute(
+    async with transaction() as cur:
+        await cur.execute(
             """
             SELECT
                 d.id,
@@ -413,7 +420,7 @@ async def get_documents(user_id: int):
             """,
             (user_id,),
         )
-        doc_rows = cur.fetchall()
+        doc_rows = await cur.fetchall()
 
     return [
         {
@@ -437,12 +444,12 @@ async def edit_title(document_id: int, title: str, user_id: int):
     if not title:
         raise HTTPException(status_code=422, detail="Title cannot be empty")
 
-    with transaction() as cur:
-        cur.execute(
+    async with transaction() as cur:
+        await cur.execute(
             "UPDATE documents SET title = %s WHERE id = %s AND user_id = %s RETURNING title",
             (title, document_id, user_id),
         )
-        edited = cur.fetchone()
+        edited = await cur.fetchone()
         if edited is None:
             raise HTTPException(status_code=404, detail="Document not found")
 
@@ -452,12 +459,12 @@ async def edit_title(document_id: int, title: str, user_id: int):
 ###Update last opened
 @app.put("/update-last-opened/{document_id}")
 async def update_last_opened(document_id: int, user_id: int):
-    with transaction() as cur:
-        cur.execute(
+    async with transaction() as cur:
+        await cur.execute(
             "UPDATE documents SET last_opened = NOW() WHERE id = %s AND user_id = %s RETURNING last_opened",
             (document_id, user_id),
         )
-        edited = cur.fetchone()
+        edited = await cur.fetchone()
         if edited is None:
             raise HTTPException(status_code=404, detail="Document not found")
 
@@ -466,8 +473,8 @@ async def update_last_opened(document_id: int, user_id: int):
 
 @app.put("/update-flashcards-last-opened/{document_id}")
 async def update_flashcards_last_opened(document_id: int, user_id: int):
-    with transaction() as cur:
-        cur.execute(
+    async with transaction() as cur:
+        await cur.execute(
             """
             UPDATE documents SET flashcards_last_opened = NOW()
             WHERE id = %s AND user_id = %s
@@ -475,7 +482,7 @@ async def update_flashcards_last_opened(document_id: int, user_id: int):
             """,
             (document_id, user_id),
         )
-        edited = cur.fetchone()
+        edited = await cur.fetchone()
         if edited is None:
             raise HTTPException(status_code=404, detail="Document not found")
 
@@ -485,30 +492,30 @@ async def update_flashcards_last_opened(document_id: int, user_id: int):
 ###Delete document
 @app.delete("/delete-document/{document_id}")
 async def delete_document(document_id: int, user_id: int):
-    with transaction() as cur:
-        cur.execute(
+    async with transaction() as cur:
+        await cur.execute(
             "SELECT id FROM documents WHERE id = %s AND user_id = %s FOR UPDATE",
             (document_id, user_id),
         )
-        if cur.fetchone() is None:
+        if await cur.fetchone() is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Document not found",
             )
 
-        cur.execute(
+        await cur.execute(
             "DELETE FROM document_images WHERE document_id = %s",
             (document_id,),
         )
-        cur.execute(
+        await cur.execute(
             "DELETE FROM extracted_texts WHERE document_id = %s",
             (document_id,),
         )
-        cur.execute(
+        await cur.execute(
             "DELETE FROM documents WHERE id = %s AND user_id = %s RETURNING id",
             (document_id, user_id),
         )
-        deleted_document = cur.fetchone()
+        deleted_document = await cur.fetchone()
         if deleted_document is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -524,7 +531,7 @@ class WordRequest(BaseModel):
 
 
 @app.post("/analyze-word")
-async def analyze_word(data: WordRequest):
+def analyze_word(data: WordRequest):
     user_prompt = f"""
     Selected word: {data.word}
     Context: {data.context}
@@ -564,8 +571,8 @@ class Flashcard(BaseModel):
 
 @app.post("/create-flashcard")
 async def create_flashcard(flashcard: Flashcard):
-    with transaction() as cur:
-        cur.execute(
+    async with transaction() as cur:
+        await cur.execute(
             """
             INSERT INTO flashcards (
                 document_id,
@@ -593,7 +600,7 @@ async def create_flashcard(flashcard: Flashcard):
             ),
         )
 
-        card = cur.fetchone()
+        card = await cur.fetchone()
 
         if not card:
             return {"error": "Could not create flashcard"}
@@ -603,13 +610,13 @@ async def create_flashcard(flashcard: Flashcard):
 
 @app.put("/edit-flashcard/{flashcard_id}")
 async def edit_flashcard(flashcard_id: int, known: bool | None = Body(default=None)):
-    with transaction() as cur:
-        cur.execute(
+    async with transaction() as cur:
+        await cur.execute(
             """UPDATE flashcards SET known = %s WHERE id = %s RETURNING known""",
             (known, flashcard_id),
         )
 
-        edited = cur.fetchone()
+        edited = await cur.fetchone()
         if edited is None:
             raise HTTPException(status_code=404, detail="Document not found")
 
@@ -618,13 +625,13 @@ async def edit_flashcard(flashcard_id: int, known: bool | None = Body(default=No
 
 @app.delete("/delete-flashcard/{flashcard_id}")
 async def delete_flashcard(flashcard_id: int):
-    with transaction() as cur:
-        cur.execute(
+    async with transaction() as cur:
+        await cur.execute(
             "DELETE FROM flashcards WHERE id = %s RETURNING id",
             (flashcard_id,),
         )
 
-        deleted_flashcard = cur.fetchone()
+        deleted_flashcard = await cur.fetchone()
         if deleted_flashcard is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
