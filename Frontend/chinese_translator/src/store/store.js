@@ -50,6 +50,17 @@ export const stateStore = defineStore("stateStore", {
       this.documents.unshift(doc);
     },
 
+    updateDocument(documentId, patch) {
+      const index = this.documents.findIndex(
+        (document) => document.id === documentId,
+      );
+      if (index === -1) return;
+      this.documents[index] = {
+        ...this.documents[index],
+        ...patch,
+      };
+    },
+
     async fetchDocuments(userId) {
       const user = this.user;
       this.documentsLoaded = false;

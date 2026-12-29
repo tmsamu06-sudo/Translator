@@ -109,7 +109,7 @@ async def upload_file(
         if existing:
             image_id, page, text = existing
             if text is not None:
-                return {"image_id": image_id, "result": text.split()}
+                return {"image_id": image_id, "page": page, "result": text.split()}
         else:
             await cur.execute(
                 """
@@ -140,7 +140,7 @@ async def upload_file(
             (document_id, page, " ".join(result["result"])),
         )
 
-    return {**result, "image_id": image_id}
+    return {**result, "image_id": image_id, "page": page}
 
 
 class PageText(BaseModel):

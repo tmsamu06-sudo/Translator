@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from "vue";
+import { ref, shallowRef, computed, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { stateStore } from "../store/store";
 import axios from "axios";
@@ -49,7 +49,7 @@ const editingPage = ref(0);
 let originalText = "";
 const title = ref("");
 const editMode = ref(false);
-const selection = ref(null);
+const selection = shallowRef(null);
 let analysisRequestId = 0;
 let analysisController = null;
 
@@ -148,16 +148,31 @@ const uploadImage = async (files) => {
       formData,
       { params: { page: document.images.length } },
     );
-    let index = document.images.findIndex(
+    const images = [...document.images];
+    const extractedText = [...document.extracted_text];
+    let index = images.findIndex(
       (image) => image.id === data.image_id,
     );
     if (index === -1) {
-      index = document.images.push({ id: data.image_id, url }) - 1;
+      index = Number.isInteger(data.page) ? data.page : images.length;
+      if (index < 0) index = 0;
+      images.splice(index, 0, {
+        id: data.image_id,
+        url,
+        text: (data.result ?? []).join(" "),
+      });
+    } else {
+      images[index] = {
+        ...images[index],
+        text: (data.result ?? []).join(" "),
+      };
     }
-    if (!document.extracted_text[index]?.length) {
-      document.extracted_text[index] = data.result;
-      document.images[index].text = data.result.join(" ");
-    }
+    extractedText[index] = data.result ?? [];
+
+    store.updateDocument(document.id, {
+      images,
+      extracted_text: extractedText,
+    });
     if (doc.value === document) addActive(index);
   } catch (error) {
     imageError.value = "Upload failed. Please try again.";
@@ -204,7 +219,7 @@ const selectWord = async (index) => {
   cancelAnalysis();
   const requestId = ++analysisRequestId;
   analysisController = new AbortController();
-  const selected = { index, word, analysis: null, error: null };
+  const selected = { index, word, analysis: null, error: null, revision: 0 };
   selection.value = selected;
 
   try {
@@ -240,8 +255,12 @@ const selectWord = async (index) => {
     )
       throw new Error("Incomplete AI response");
 
-    selection.value.analysis = normalizedAnalysis;
-    selection.value.error = null;
+    selection.value = {
+      ...selection.value,
+      analysis: normalizedAnalysis,
+      error: null,
+      revision: (selection.value.revision ?? 0) + 1,
+    };
   } catch (error) {
     if (
       axios.isCancel(error) ||
@@ -258,8 +277,12 @@ const selectWord = async (index) => {
           ? "AI rate limit reached. Please try again later."
           : error.response?.data?.detail ||
             "Could not analyze this word. Select it again to retry.";
-    selection.value.error = message;
-    selection.value.analysis = null;
+    selection.value = {
+      ...selection.value,
+      analysis: null,
+      error: message,
+      revision: (selection.value.revision ?? 0) + 1,
+    };
   } finally {
     if (requestId === analysisRequestId) analysisController = null;
   }
@@ -315,8 +338,14 @@ const saveText = async (remove = false) => {
       const { data } = text.trim()
         ? await axios.put(url, { text }, config)
         : await axios.delete(url, config);
-      image.text = data.text;
-      document.extracted_text[index] = data.result;
+      const images = [...document.images];
+      images[index] = { ...images[index], text: data.text };
+      const extractedText = [...document.extracted_text];
+      extractedText[index] = data.result;
+      store.updateDocument(document.id, {
+        images,
+        extracted_text: extractedText,
+      });
     }
 
     if (doc.value !== document) return;
@@ -363,8 +392,14 @@ const removeImgWithText = async (index) => {
   try {
     await axios.delete(`http://127.0.0.1:8000/delete-image/${image.id}`);
 
-    document.images.splice(index, 1);
-    document.extracted_text.splice(index, 1);
+    const images = document.images.filter((_, imageIndex) => imageIndex !== index);
+    const extractedText = document.extracted_text.filter(
+      (_, textIndex) => textIndex !== index,
+    );
+    store.updateDocument(document.id, {
+      images,
+      extracted_text: extractedText,
+    });
 
     if (image.url.startsWith("blob:")) URL.revokeObjectURL(image.url);
 
@@ -589,7 +624,7 @@ const removeImgWithText = async (index) => {
         </div>
         <div
           v-else
-          :key="`${activeIndex}-${selection.index}-${selection.word}`"
+          :key="`${activeIndex}-${selection.index}-${selection.word}-${selection.revision ?? 0}`"
           class="details"
           aria-live="polite"
         >
