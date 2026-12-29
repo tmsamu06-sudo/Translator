@@ -138,7 +138,7 @@ const deleteDoc = async () => {
 </script>
 
 <template>
-  <main>
+  <main class="workspace library">
     <div class="heading">
       <h1>Documents</h1>
       <div class="actions">
@@ -152,7 +152,7 @@ const deleteDoc = async () => {
       <DocumentLandscape featured />
       <div class="intro">
         <p class="label">Continue reading</p>
-        <h2 :title="featured.title">{{ featured.title }}</h2>
+        <h2 class="hero-title" :title="featured.title">{{ featured.title }}</h2>
         <p class="metadata">
           {{ pageCount(featured) }} · {{ formatLastOpened(featured.last_opened) }}
         </p>
@@ -165,7 +165,7 @@ const deleteDoc = async () => {
       </button>
     </article>
 
-    <h2 v-if="featured">All documents</h2>
+    <h2 v-if="featured" class="section-title">All documents</h2>
     <div v-if="visibleDocs.length" class="grid">
       <article v-for="(doc, index) in visibleDocs" :key="doc.id" class="tile">
         <button class="document" :title="doc.title" @click="openDocument(doc.id)">
@@ -208,43 +208,17 @@ const deleteDoc = async () => {
 </template>
 
 <style scoped>
-main {
-  width: min(1080px, 92%);
-  margin: 38px auto;
-  color: #152540;
-  line-height: 1.45;
-}
-
-.heading, .actions {
+.actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--item-gap);
 }
 
-.heading {
-  justify-content: space-between;
-  margin-bottom: 25px;
-}
-
-h1 {
-  font-size: 32px;
-  letter-spacing: -1.3px;
-}
-
-h2 {
-  margin: 25px 0 14px;
-  font-size: 19px;
-  letter-spacing: -0.4px;
-}
-
-button, input {
+button {
   border: 0;
   border-radius: 10px;
   font-size: 14px;
   color: inherit;
-}
-
-button {
   background: transparent;
   font-weight: 600;
   cursor: pointer;
@@ -255,97 +229,22 @@ button:focus-visible {
   outline-offset: 3px;
 }
 
-input, .new, .open {
+.new {
   padding: 12px 16px;
   white-space: nowrap;
-}
-
-input {
-  min-width: 0;
-  width: 214px;
-  background: #f8fafd;
-  border: 1px solid #dfe7f2;
-}
-
-.new {
   background: #245cff;
   color: white;
 }
 
-.new:hover, .open:hover {
+.new:hover {
   filter: brightness(.94);
 }
 
-.hero {
-  position: relative;
-  overflow: hidden;
-  padding: 32px 40px;
-  background: #15387d;
-  color: white;
-  border-radius: 18px;
-}
+.hero { overflow: hidden; background: #15387d; }
 
 .intro {
   position: relative;
   width: 58%;
-}
-
-.label {
-  font-size: 11px;
-  letter-spacing: 1.6px;
-  text-transform: uppercase;
-  font-weight: 700;
-}
-
-.hero h2 {
-  margin: 9px 0 4px;
-  font-size: 38px;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.metadata {
-  font-size: 13px;
-  color: #63748f;
-  font-weight: 400;
-}
-
-.hero .metadata {
-  color: #dbe8ff;
-}
-
-.open {
-  color: #163f9c;
-  background: white;
-  margin-top: 24px;
-}
-
-.open span {
-  margin-left: 12px;
-}
-
-.grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 19px;
-}
-
-.tile {
-  position: relative;
-  border: 1px solid #dfe7f2;
-  border-radius: 16px;
-  box-shadow: 0 4px 15px #25396108;
-  transition:
-    transform 0.18s ease,
-    box-shadow 0.18s ease;
-}
-
-.tile:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 10px 24px rgb(15 23 42 / 0.09);
 }
 
 .document {
@@ -356,10 +255,6 @@ input {
 
 .cover {
   display: block;
-  position: relative;
-  height: 137px;
-  border-radius: 12px;
-  overflow: hidden;
   background: #def4ed;
   color: #176858;
 }
@@ -385,20 +280,10 @@ input {
   font: 600 25px/1.4 "Songti SC", serif;
 }
 
-.badge {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  padding: 4px 9px;
-  font-size: 12px;
-  border-radius: 7px;
-  background: #fffe;
-  color: #213950;
-}
+.badge { bottom: 10px; }
 
 .title {
-  margin: 14px 34px 4px 5px;
-  font-size: 18px;
+  margin: 12px 34px var(--item-gap) 5px;
 }
 
 .document .metadata {
@@ -443,8 +328,8 @@ dialog {
 }
 
 dialog::backdrop { background: #10213e70; }
-dialog h2 { margin: 0 0 10px; font-size: 23px; }
-#delete-description { color: #52637b; overflow-wrap: anywhere; margin-bottom: 24px; }
+dialog h2 { margin: 0 0 var(--item-gap); font-size: 23px; }
+#delete-description { color: #52637b; overflow-wrap: anywhere; margin-bottom: var(--group-gap); }
 dialog .actions { justify-content: flex-end; }
 dialog button { padding: 12px 20px; background: #eef2f8; }
 dialog .confirm-delete { background: #d12d40; color: white; }
@@ -463,25 +348,16 @@ dialog button:disabled { opacity: .65; cursor: wait; }
 }
 
 @media (max-width: 850px) {
-  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .heading { align-items: stretch; flex-direction: column; }
   input { flex: 1; }
 }
 
 @media (max-width: 600px) {
-  main { margin: 22px auto; }
-  h1 { font-size: 27px; }
-  input, .new, .open { padding: 11px 9px; font-size: 13px; }
-  .hero { padding: 22px 17px; }
-  .hero h2 { font-size: 27px; }
+  .new { padding: 11px 9px; font-size: 13px; }
   .hero .delete { top: auto; bottom: 12px; }
-  .metadata { font-size: 11px; }
-  .grid { gap: 12px; }
   .document { padding: 8px; }
-  .cover { height: 112px; }
   .cover-title { font-size: clamp(14px, 4.3vw, 19px); }
-  .badge { font-size: 10px; right: 6px; bottom: 6px; }
-  .title { font-size: 16px; margin: 10px 30px 2px 0; }
+  .badge { bottom: 6px; }
+  .title { margin: 12px 30px var(--item-gap) 0; }
   .document .metadata { margin: 0; }
   .tile .delete { padding: 8px; right: 2px; bottom: 20px; }
 }

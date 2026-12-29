@@ -69,7 +69,7 @@ header {
 .left {
   margin-left: 20px;
   display: flex;
-  gap: 10px;
+  gap: var(--item-gap);
   align-items: center;
 }
 
@@ -93,10 +93,8 @@ header {
 .list {
   list-style-type: none;
   display: flex;
-}
-
-li {
-  margin-left: 20px;
+  gap: var(--group-gap);
+  margin-left: calc(var(--group-gap) - var(--item-gap));
 }
 
 a {
@@ -159,7 +157,7 @@ a:hover {
 .profile .logout {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--item-gap);
   width: 144px;
   padding: 12px;
   background: transparent;
@@ -186,7 +184,7 @@ a:hover {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  margin-right: 10px;
+  margin-right: var(--item-gap);
 }
 
 .left,
@@ -207,13 +205,11 @@ a {
   }
   .left {
     margin-left: 12px;
-    gap: 6px;
   }
   .right {
     margin: 0 12px;
   }
   li {
-    margin-left: 12px;
     font-size: 14px;
   }
 }

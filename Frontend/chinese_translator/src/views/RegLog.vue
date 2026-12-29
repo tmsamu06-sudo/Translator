@@ -235,7 +235,7 @@ aside {
 .brand, .brand span {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--item-gap);
   font-size: 21px;
   font-weight: 750;
   letter-spacing: -.6px;
@@ -278,9 +278,9 @@ section {
 }
 
 h1 { font-size: 32px; line-height: 1.2; letter-spacing: -1.1px; }
-section p { margin-top: 7px; color: #62728a; }
-form { display: grid; gap: 17px; margin-top: 27px; }
-label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 7px; }
+section p { margin-top: var(--item-gap); color: #62728a; }
+form { display: grid; gap: var(--group-gap); margin-top: var(--group-gap); }
+label { display: block; font-size: 14px; font-weight: 600; margin-bottom: var(--item-gap); }
 
 input {
   width: 100%;
@@ -307,10 +307,10 @@ button:disabled { cursor: wait; opacity: .7; }
 .password input { padding-right: 46px; }
 .eye { position: absolute; inset: 0 3px 0 auto; width: 42px; color: #62728a; display: grid; place-items: center; }
 .eye svg { width: 20px; }
-.submit { margin-top: 6px; padding: 14px; background: #245cff; color: white; border-radius: 11px; }
+.submit { padding: 14px; background: #245cff; color: white; border-radius: 11px; }
 .submit:hover { background: #184ce0; }
 .submit span { margin-left: 12px; }
-.switch { font-size: 14px; text-align: center; margin-top: 23px; }
+.switch { font-size: 14px; text-align: center; margin-top: var(--group-gap); }
 .switch button { margin-left: 4px; }
 .switch button:hover { text-decoration: underline; }
 
@@ -354,7 +354,6 @@ button:disabled { cursor: wait; opacity: .7; }
   h2 { font-size: 25px; }
   section { width: min(100%, 470px); padding: 30px 22px; align-self: start; }
   h1 { font-size: 26px; }
-  form { gap: 14px; margin-top: 21px; }
   input { font-size: 16px; }
   .switch { font-size: 13px; }
 }

@@ -59,15 +59,13 @@ async function retry() {
 </script>
 
 <template>
-  <main class="vocabulary">
+  <main class="workspace library vocabulary">
     <div class="heading">
-      <div>
-        <h1>Vocabulary</h1>
-        <div class="legend">
-          <span>Known</span>
-          <span>Still learning</span>
-          <span>New</span>
-        </div>
+      <h1>Vocabulary</h1>
+      <div class="legend">
+        <span>Known</span>
+        <span>Still learning</span>
+        <span>New</span>
       </div>
       <input
         v-model="search"
@@ -91,12 +89,12 @@ async function retry() {
     </p>
 
     <template v-else>
-      <section v-if="featured" class="featured">
+      <section v-if="featured" class="hero">
         <div class="intro">
-          <h2>Continue studying</h2>
-          <h3 class="title" :title="featured.title">{{ featured.title }}</h3>
-          <p class="counts">{{ featured.counts }}</p>
-          <RouterLink class="review" :to="`/flashcards/${featured.id}`">
+          <h2 class="label">Continue studying</h2>
+          <h3 class="hero-title" :title="featured.title">{{ featured.title }}</h3>
+          <p class="metadata">{{ featured.counts }}</p>
+          <RouterLink class="open" :to="`/flashcards/${featured.id}`">
             Review set <span aria-hidden="true">→</span>
           </RouterLink>
         </div>
@@ -107,12 +105,12 @@ async function retry() {
       </section>
 
       <section class="other-sets">
-        <h2>{{ search.trim() ? "Search results" : "All sets" }}</h2>
-        <div class="sets">
+        <h2 class="section-title">{{ search.trim() ? "Search results" : "All sets" }}</h2>
+        <div class="grid">
           <RouterLink
             v-for="set in visibleSets"
             :key="set.id"
-            class="set"
+            class="tile set"
             :to="`/flashcards/${set.id}`"
             :title="set.title"
           >
@@ -125,7 +123,7 @@ async function retry() {
             </div>
             <div class="details">
               <h3 class="title">{{ set.title }}</h3>
-              <p class="summary">{{ set.known }} / {{ set.total }} known</p>
+              <p class="metadata">{{ set.known }} / {{ set.total }} known</p>
               <span aria-hidden="true">→</span>
             </div>
             <div
@@ -155,50 +153,29 @@ async function retry() {
   --known: #255aff;
   --learning: #f6a832;
   --new: #cedaeb;
-  width: min(100% - 32px, 1020px);
-  margin: clamp(24px, 4vw, 44px) auto;
-  color: #17253c;
 }
 
-.heading,
-.featured,
+.hero,
 .legend,
-.legend span,
-.review {
+.legend span {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--group-gap);
 }
 
-.heading,
-.featured {
+.hero {
   justify-content: space-between;
-}
-
-h1 {
-  font-size: 30px;
-  letter-spacing: -1px;
-}
-
-input {
-  width: 220px;
-  padding: 12px 14px;
-  font-size: 14px;
-  border: 1px solid #dbe4f1;
-  background: #f8fafc;
-  border-radius: 10px;
-  opacity: 1;
+  background: #173b88;
 }
 
 .legend {
-  margin-top: 8px;
   flex-wrap: wrap;
   font-size: 13px;
   color: #466088;
 }
 
 .legend span {
-  gap: 6px;
+  gap: var(--item-gap);
 }
 
 .legend span::before {
@@ -217,39 +194,13 @@ input {
   background: var(--new);
 }
 
-.featured {
-  background: #173b88;
-  color: white;
-  padding: 32px 40px;
-  min-height: 238px;
-  border-radius: 15px;
-}
-
-.featured h2 {
-  font-size: 14px;
-  font-weight: 500;
-  text-transform: uppercase;
-}
-
-.review {
-  margin-top: 26px;
-  padding: 11px 18px;
-  border: 0;
-  border-radius: 9px;
-  background: white;
-  color: #1945a5;
-  font-size: 15px;
-  font-weight: 600;
-  opacity: 1;
-}
-
 .stack,
 .cover {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   place-items: center;
   align-content: center;
-  gap: 12px;
+  gap: var(--item-gap);
 }
 
 .stack {
@@ -266,28 +217,9 @@ input {
     18px 18px #578bea;
 }
 
-.other-sets h2 {
-  font-size: 17px;
-  margin: 24px 0 14px;
-}
-
-.sets {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
-}
-
-.set {
-  padding: 13px;
-  border: 1px solid #e1e9f5;
-  border-radius: 15px;
-  box-shadow: 0 4px 12px #16306008;
-}
+.set { padding: 13px; }
 
 .cover {
-  position: relative;
-  height: 146px;
-  border-radius: 9px;
   background: #e2f5f0;
   color: #107866;
 }
@@ -305,7 +237,7 @@ input {
 .details {
   position: relative;
   padding-right: 26px;
-  margin: 14px 5px;
+  margin: 12px 5px;
 }
 
 .details span {
@@ -326,35 +258,12 @@ input {
   background: var(--new);
 }
 
-.heading {
-  margin-bottom: 26px;
-}
-.heading > div,
-.intro,
-.set {
-  min-width: 0;
-}
+.intro { min-width: 0; }
+
 a {
   color: inherit;
   text-decoration: none;
 }
-.review {
-  width: fit-content;
-  margin-top: 20px;
-}
-.review:hover {
-  background: #edf3ff;
-}
-.set {
-  transition:
-    transform 0.18s ease,
-    box-shadow 0.18s ease;
-}
-.set:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 10px 24px rgb(15 23 42 / 9%);
-}
-
 .title,
 .word,
 .pinyin {
@@ -364,22 +273,7 @@ a {
   text-overflow: ellipsis;
 }
 
-.title {
-  font-size: 18px;
-}
-.featured .title {
-  margin: 8px 0;
-  font-size: 32px;
-}
-.counts {
-  color: #dbe8ff;
-  font-size: 14px;
-}
-.summary {
-  color: #466088;
-  margin-top: 4px;
-  font-size: 13px;
-}
+.details .metadata { margin-top: var(--item-gap); }
 .word,
 .pinyin {
   padding-inline: 8px;
@@ -400,16 +294,7 @@ a {
 .learning {
   background: var(--learning);
 }
-.badge {
-  position: absolute;
-  top: 9px;
-  right: 10px;
-  padding: 3px 8px;
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 6px;
-  background: #ffffffbf;
-}
+.badge { top: 10px; }
 
 .message {
   padding: 40px 0;
@@ -424,71 +309,21 @@ a {
   font: inherit;
 }
 
-@media (max-width: 820px) {
-  .sets {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 580px) {
-  .heading {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  input {
-    width: 100%;
-  }
-
-  .featured {
-    padding: 20px;
-    min-height: 200px;
-  }
-
-  .featured h2 {
-    font-size: 12px;
-  }
-
-  .featured .title {
-    font-size: 23px;
-  }
-  .title,
-  .pinyin {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
+@media (max-width: 600px) {
   .stack .pinyin {
     padding-inline: 3px;
   }
-  .counts,
-  .pinyin,
-  .summary {
+  .pinyin {
     font-size: 12px;
   }
   .word {
     font-size: clamp(22px, 6vw, 30px);
   }
-  .title {
-    font-size: 16px;
-  }
   .details {
     margin: 12px 2px;
     padding-right: 20px;
   }
-  .badge {
-    font-size: 10px;
-    top: 6px;
-    right: 6px;
-  }
-
-  .review {
-    padding: 10px;
-    font-size: 13px;
-  }
-
+  .badge { top: 6px; }
   .stack {
     flex-basis: 33%;
     height: 100px;
@@ -498,23 +333,7 @@ a {
       10px 10px #578bea;
   }
 
-  .sets {
-    gap: 10px;
-  }
-
-  .set {
-    padding: 8px;
-  }
-
-  .cover {
-    height: 120px;
-    padding-top: 18px;
-  }
-}
-
-@media (max-width: 360px) {
-  .sets {
-    grid-template-columns: 1fr;
-  }
+  .set { padding: 8px; }
+  .cover { padding-top: 22px; }
 }
 </style>

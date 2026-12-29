@@ -237,7 +237,7 @@ onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
 </script>
 
 <template>
-  <main class="practice">
+  <main class="workspace practice">
     <p v-if="!store.documentsLoaded" class="empty" role="status">
       Loading flashcards…
     </p>
@@ -246,7 +246,7 @@ onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
     </p>
     <template v-else>
       <div class="heading">
-        <div class="title">
+        <div class="title study-heading">
           <div class="path">
             <RouterLink to="/flashcards">Vocabulary</RouterLink>
             <span v-if="doc" aria-hidden="true">/</span>
@@ -383,12 +383,6 @@ onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
 </template>
 
 <style scoped>
-.practice {
-  width: min(960px, 92%);
-  margin: 30px auto;
-  color: #152540;
-}
-
 .heading,
 .path,
 .filters,
@@ -398,7 +392,7 @@ onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
 button {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--item-gap);
 }
 
 .heading {
@@ -407,29 +401,14 @@ button {
 .title {
   min-width: 0;
 }
-.path,
-.empty {
-  color: #60738f;
-  font-size: 13px;
-}
-.path a {
-  color: inherit;
-  text-decoration: none;
-}
-.path a:hover {
-  text-decoration: underline;
-}
+.path { gap: var(--item-gap); }
 .path span:last-child {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-h1 {
-  margin-top: 4px;
-  font-size: 27px;
-  letter-spacing: -1px;
-}
 .empty {
+  color: #60738f;
   padding: 64px 0;
   text-align: center;
   font-size: 16px;
@@ -482,11 +461,11 @@ svg {
   box-shadow: 0 2px 6px #26457a19;
 }
 .stage {
-  margin-block: 22px;
+  margin-top: var(--group-gap);
 }
 .counter {
-  margin-bottom: 16px;
-  font-size: 13px;
+  margin-bottom: var(--group-gap);
+  font-size: 14px;
   font-weight: 600;
 }
 .track {
@@ -566,7 +545,7 @@ svg {
 }
 .answer {
   display: grid;
-  gap: 6px;
+  gap: var(--item-gap);
   width: min(540px, 100%);
   min-width: 0;
   padding: 20px 28px;
@@ -588,8 +567,7 @@ svg {
   font-weight: 600;
 }
 .example {
-  margin-top: 8px;
-  padding-top: 12px;
+  padding-top: var(--item-gap);
   border-top: 1px solid #ead7c6;
   font-size: 23px;
 }
@@ -615,7 +593,7 @@ svg {
   right: 18px;
   background: #fff9f4;
   color: #963747;
-  gap: 7px;
+  gap: var(--item-gap);
   cursor: pointer;
   transition:
     opacity 0.12s ease,
@@ -638,7 +616,8 @@ svg {
 }
 
 .ratings {
-  margin-top: 22px;
+  margin-top: var(--group-gap);
+  gap: var(--group-gap);
 }
 .ratings button {
   flex: 1;
@@ -655,8 +634,8 @@ svg {
 }
 .navigation {
   justify-content: center;
-  margin: 14px 0;
-  gap: 24px;
+  margin-top: var(--group-gap);
+  gap: var(--group-gap);
 }
 .navigation button {
   font-size: 14px;
@@ -686,22 +665,13 @@ svg {
 }
 
 @media (max-width: 600px) {
-  .practice {
-    margin: 18px auto;
-  }
-  h1 {
-    font-size: 23px;
-  }
-  .stage {
-    margin-top: 16px;
-  }
   .filters {
     align-self: stretch;
     justify-content: space-around;
   }
   .filters button {
     padding: 9px 5px;
-    gap: 5px;
+    gap: var(--item-gap);
     font-size: 13px;
   }
   .card {
@@ -739,18 +709,14 @@ svg {
   .delete {
     right: 12px;
   }
-  .ratings {
-    margin-top: 14px;
-    gap: 8px;
-  }
   .ratings button,
   .navigation button {
     font-size: 13px;
-    gap: 5px;
+    gap: var(--item-gap);
   }
   .navigation {
     justify-content: space-between;
-    gap: 4px;
+    gap: var(--item-gap);
   }
   .navigation button {
     padding: 12px 3px;
@@ -762,18 +728,8 @@ svg {
 
 @media (max-width: 600px) and (max-height: 735px) {
   .practice {
-    margin-block: 6px;
-  }
-  .heading {
-    gap: 5px;
-  }
-  .stage,
-  .ratings,
-  .navigation {
-    margin-block: 6px;
-  }
-  .counter {
-    margin-bottom: 5px;
+    --group-gap: 8px;
+    margin-block: var(--group-gap);
   }
   .ratings button,
   .navigation button {

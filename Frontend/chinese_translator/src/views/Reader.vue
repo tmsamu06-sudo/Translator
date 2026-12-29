@@ -296,11 +296,9 @@ const removeImgWithText = async (index) => {
 
 <template>
   <main v-if="doc" class="reader">
-    <div class="top">
-      <div class="heading">
-        <div class="path">
-          <RouterLink to="/">Documents</RouterLink> / Reader
-        </div>
+    <div class="study-heading">
+      <div class="path"><RouterLink to="/">Documents</RouterLink> / Reader</div>
+      <div class="top">
         <h1 v-if="!editMode" :title="title">{{ title }}</h1>
         <input
           v-else
@@ -310,29 +308,29 @@ const removeImgWithText = async (index) => {
           aria-label="Document title"
           @keydown.enter.prevent="saveText()"
         />
+        <button
+          v-if="!editMode"
+          class="textbtn editbutton"
+          :disabled="!!pendingPreview || deleting"
+          @click="editText"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M15 5l4 4M4 16 17 3a2.83 2.83 0 0 1 4 4L8 20l-5 1z" />
+          </svg>
+          Edit
+        </button>
+        <button
+          v-else
+          class="textbtn savebutton"
+          :disabled="saving"
+          @click="saveText()"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 12l5 5L20 6" />
+          </svg>
+          Save
+        </button>
       </div>
-      <button
-        v-if="!editMode"
-        class="textbtn editbutton"
-        :disabled="!!pendingPreview || deleting"
-        @click="editText"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M15 5l4 4M4 16 17 3a2.83 2.83 0 0 1 4 4L8 20l-5 1z" />
-        </svg>
-        Edit
-      </button>
-      <button
-        v-else
-        class="textbtn savebutton"
-        :disabled="saving"
-        @click="saveText()"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 12l5 5L20 6" />
-        </svg>
-        Save
-      </button>
     </div>
 
     <div class="content">
@@ -499,19 +497,32 @@ const removeImgWithText = async (index) => {
           </svg>
           <span>Select a word to see details</span>
         </div>
-        <div v-else class="details" aria-live="polite">
-          <h2 class="hanzi" lang="zh">{{ selection.word }}</h2>
+        <div v-else :key="selection.index" class="details" aria-live="polite">
+          <div class="word">
+            <h2 class="hanzi" lang="zh">{{ selection.word }}</h2>
+            <p v-if="selection.analysis" class="pinyin">
+              {{ selection.analysis.pinyin }}
+            </p>
+          </div>
           <p v-if="selection.error" role="alert">{{ selection.error }}</p>
           <p v-else-if="!selection.analysis" role="status">Analyzing…</p>
           <template v-else>
-            <p class="pinyin">{{ selection.analysis.pinyin }}</p>
             <section>
               <h3>Meaning</h3>
               <p class="meaning" lang="hu">{{ selection.analysis.meaning }}</p>
             </section>
-            <section>
+            <section class="example-box">
               <h3>Example sentence</h3>
-              <p class="example" lang="zh">{{ selection.analysis.example }}</p>
+              <p class="example" lang="zh">
+                <template
+                  v-for="(part, i) in (selection.analysis.example || '').split(
+                    selection.word,
+                  )"
+                  :key="i"
+                  ><mark v-if="i">{{ selection.word }}</mark
+                  >{{ part }}</template
+                >
+              </p>
               <p class="pronunciation">
                 {{ selection.analysis.example_pinyin }}
               </p>
@@ -520,15 +531,11 @@ const removeImgWithText = async (index) => {
               </p>
             </section>
           </template>
-          <div class="down">
-            <button
-              class="addToFlashcards"
-              :disabled="!selection.analysis"
-              @click="addToFlashcards"
-            >
-              <span aria-hidden="true">＋</span> Add to flashcards
-            </button>
-          </div>
+        </div>
+        <div v-if="selection?.analysis" class="down">
+          <button class="addToFlashcards" @click="addToFlashcards">
+            <span aria-hidden="true">＋</span> Add to flashcards
+          </button>
         </div>
       </aside>
     </div>
@@ -548,12 +555,11 @@ const removeImgWithText = async (index) => {
   --line: #dfe7f2;
   --muted: #60738e;
   --wash: #edf3ff;
-  --gap: clamp(12px, 1.4vw, 20px);
   height: calc(100dvh - 60px);
-  padding: 22px max(3%, (100% - 1360px) / 2);
+  padding: 22px max(4%, (100% - 1360px) / 2);
   display: flex;
   flex-direction: column;
-  gap: var(--gap);
+  gap: var(--group-gap);
   background: #f5f8fd;
   color: #162841;
   line-height: 1.45;
@@ -568,36 +574,31 @@ const removeImgWithText = async (index) => {
 .no-word {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--item-gap);
 }
 .top,
 .pager,
 .summary {
   justify-content: space-between;
 }
-.heading {
-  flex: 1;
+.top {
+  margin-top: var(--item-gap);
+}
+.top h1,
+.top .title-edit {
+  margin-top: 0;
   min-width: 0;
 }
+.textbtn {
+  flex-shrink: 0;
+}
 .path {
-  color: var(--muted);
-  font-size: 13px;
   word-spacing: 6px;
 }
-.path a {
-  color: inherit;
-  text-decoration: none;
-}
-.path a:hover {
-  text-decoration: underline;
-}
 h1 {
-  font-size: 26px;
-  line-height: 1.35;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  margin-top: 10px;
 }
 h2 {
   font-size: 17px;
@@ -643,8 +644,7 @@ svg {
 }
 .textbtn:disabled,
 .pager button:disabled,
-.disabled,
-.down button:disabled {
+.disabled {
   opacity: 0.5;
 }
 .textbtn.savebutton,
@@ -662,7 +662,7 @@ svg {
       365px
     );
   grid-template-rows: minmax(0, 1fr);
-  gap: var(--gap);
+  gap: var(--group-gap);
 }
 .panel {
   display: flex;
@@ -691,6 +691,7 @@ svg {
   border: 1px solid var(--line);
   border-radius: 10px;
   color: var(--muted);
+  background: #f5f8fd;
 }
 .image_preview + .image_preview {
   margin-top: 12px;
@@ -773,7 +774,7 @@ svg {
   position: relative;
   flex: none;
   color: #183247;
-  height: 20%;
+  height: clamp(86px, 20%, 158px);
 }
 .banner.night {
   color: white;
@@ -781,8 +782,9 @@ svg {
 .banner img {
   display: block;
   width: 100%;
-  aspect-ratio: 100/20;
+  height: 100%;
   object-fit: cover;
+  object-position: center 15%;
 }
 .page-label {
   position: absolute;
@@ -877,7 +879,6 @@ svg {
 }
 .title-edit {
   max-width: 550px;
-  margin-top: 10px;
 }
 .text-edit {
   flex: 1;
@@ -906,7 +907,7 @@ svg {
 .summary {
   background: #f0f5ff;
   color: #1a469b;
-  padding: 13px 20px;
+  padding: 13px var(--group-gap);
   min-height: 62px;
   flex: none;
 }
@@ -914,6 +915,9 @@ svg {
   width: 34px;
   height: 34px;
   font-size: 20px;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
 }
 .no-word {
   flex-direction: column;
@@ -923,13 +927,20 @@ svg {
   height: 38px;
   color: #9faec2;
 }
+.summary button:hover {
+  background: #dfeaff;
+}
 .details {
-  padding: 22px;
+  display: grid;
+  align-content: start;
+  gap: var(--group-gap);
+  text-align: left;
+  padding: var(--group-gap);
   overflow-wrap: anywhere;
 }
 .hanzi {
-  font-size: 42px;
-  line-height: 1.35;
+  font-size: 46px;
+  line-height: 1.25;
 }
 .pinyin,
 .pronunciation {
@@ -937,38 +948,55 @@ svg {
   font-weight: 500;
 }
 .pinyin {
-  font-size: 18px;
+  font-size: 19px;
 }
+.details .word,
 .details section {
-  padding: 17px 0;
+  display: grid;
+  gap: var(--item-gap);
 }
-.details section + section {
-  border-top: 1px solid var(--line);
+.details .word {
+  padding-bottom: var(--group-gap);
+  border-bottom: 1px solid var(--line);
 }
 .details h3 {
   font-size: 11px;
-  letter-spacing: 1.25px;
+  letter-spacing: 1.2px;
   text-transform: uppercase;
-  color: var(--muted);
-  margin-bottom: 6px;
+  color: #526989;
 }
 .meaning {
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 600;
 }
+.details .example-box {
+  background: #f4f7fe;
+  border-radius: 12px;
+  padding: 16px;
+}
 .example {
-  font-size: 20px;
-  line-height: 1.55;
+  font-size: 21px;
+  line-height: 1.6;
+}
+.example mark {
+  color: #174bcc;
+  background: #dce8ff;
+  border-radius: 4px;
 }
 .pronunciation {
   font-size: 14px;
-  margin: 6px 0;
+  line-height: 1.6;
 }
 .translation {
   font-size: 15px;
+  line-height: 1.55;
+}
+.down {
+  padding: 14px var(--group-gap);
+  border-top: 1px solid var(--line);
 }
 .down button {
-  padding: 12px;
+  min-height: 40px;
   font-size: 14px;
   font-weight: 600;
   border-radius: 10px;
@@ -995,7 +1023,7 @@ svg {
   }
   .image-list {
     display: flex;
-    gap: 10px;
+    gap: var(--item-gap);
     min-width: 0;
   }
   .image_preview {
@@ -1024,17 +1052,11 @@ svg {
   .reader {
     height: auto;
     min-height: calc(100dvh - 60px);
-    padding: 14px 3%;
+    padding: 18px 4%;
   }
   .content {
     display: flex;
     flex-direction: column;
-  }
-  .top {
-    gap: 8px;
-  }
-  h1 {
-    font-size: 21px;
   }
   .left {
     position: sticky;
@@ -1046,6 +1068,9 @@ svg {
     max-height: 40dvh;
     padding: 14px;
     font-size: 20px;
+  }
+  .banner {
+    height: clamp(72px, 18vw, 110px);
   }
   .page-label {
     font-size: 10px;
@@ -1063,11 +1088,11 @@ svg {
     min-height: 204px;
   }
   .summary {
-    padding: 9px 16px;
+    padding-block: 9px;
     min-height: 52px;
   }
   .details {
-    padding: 16px;
+    flex: none;
   }
   .no-word {
     flex-direction: row;
@@ -1076,12 +1101,15 @@ svg {
   .no-word svg {
     width: 26px;
   }
+  .down {
+    padding-block: 12px;
+  }
 }
 @media (min-width: 701px) and (max-height: 650px) {
   .reader {
     min-height: 640px;
   }
-  .banner img {
+  .banner {
     max-height: 126px;
   }
 }
