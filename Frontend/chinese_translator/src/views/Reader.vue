@@ -178,7 +178,8 @@ const uploadImage = async (files) => {
     imageError.value = "Upload failed. Please try again.";
     console.error(error);
   } finally {
-    if (!document.images.some((image) => image.url === url))
+    const updatedDocument = store.getDocumentById(document.id);
+    if (!updatedDocument?.images.some((image) => image.url === url))
       URL.revokeObjectURL(url);
     pendingPreview.value = "";
   }
@@ -471,7 +472,11 @@ const removeImgWithText = async (index) => {
               @click="addActive(index)"
               :aria-current="index === activeIndex ? 'page' : undefined"
             >
-              <img :src="image.url" :alt="`Page ${index + 1}`" />
+              <img
+                :src="image.url"
+                :alt="`Page ${index + 1}`"
+                @error="imageError = `Page ${index + 1} image could not be loaded.`"
+              />
               {{ index + 1 }}
             </button>
             <button
