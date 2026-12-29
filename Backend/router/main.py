@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 from pwdlib import PasswordHash
 import psycopg
-from groq import Groq, RateLimitError
+from groq import APITimeoutError, Groq, RateLimitError
 from dotenv import load_dotenv
 import os
 
@@ -538,7 +538,10 @@ def analyze_word(data: WordRequest):
     """
 
     try:
-        response = client.with_options(max_retries=0).chat.completions.create(
+        response = client.with_options(
+            max_retries=0,
+            timeout=25.0,
+        ).chat.completions.create(
             model="openai/gpt-oss-120b",
             messages=[
                 {"role": "system", "content": system_prompt},
@@ -552,6 +555,11 @@ def analyze_word(data: WordRequest):
     except RateLimitError as exc:
         raise HTTPException(
             status_code=429, detail="AI rate limit reached. Please try again later."
+        ) from exc
+    except APITimeoutError as exc:
+        raise HTTPException(
+            status_code=504,
+            detail="AI analysis timed out. Please select the word again.",
         ) from exc
 
     return response.choices[0].message.content

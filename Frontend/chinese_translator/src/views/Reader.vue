@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, reactive } from "vue";
+import { ref, computed, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { stateStore } from "../store/store";
 import axios from "axios";
@@ -50,6 +50,43 @@ let originalText = "";
 const title = ref("");
 const editMode = ref(false);
 const selection = ref(null);
+let analysisRequestId = 0;
+let analysisController = null;
+
+const cancelAnalysis = () => {
+  analysisRequestId++;
+  analysisController?.abort();
+  analysisController = null;
+};
+
+const parseAnalysis = (value) => {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  if (typeof value !== "string") throw new Error("Invalid AI response");
+
+  const cleaned = value
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  let parsed = cleaned;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (typeof parsed !== "string") break;
+    try {
+      parsed = JSON.parse(parsed);
+      continue;
+    } catch {
+      const start = parsed.indexOf("{");
+      const end = parsed.lastIndexOf("}");
+      if (start === -1 || end <= start) break;
+      parsed = parsed.slice(start, end + 1);
+    }
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    throw new Error("Invalid AI response");
+  return parsed;
+};
 
 watch(
   doc,
@@ -60,6 +97,7 @@ watch(
       editMode.value = false;
       saveError.value = "";
       activeIndex.value = 0;
+      cancelAnalysis();
       selection.value = null;
       try {
         const response = await axios.put(
@@ -133,6 +171,7 @@ const uploadImage = async (files) => {
 
 const addActive = (index) => {
   if (editMode.value) return;
+  cancelAnalysis();
   activeIndex.value = index;
   selection.value = null;
 };
@@ -162,24 +201,72 @@ const getContext = (words, index) => {
 const selectWord = async (index) => {
   const words = pageWords.value;
   const { word, context } = getContext(words, index);
-  const selected = reactive({ index, word });
+  cancelAnalysis();
+  const requestId = ++analysisRequestId;
+  analysisController = new AbortController();
+  const selected = { index, word, analysis: null, error: null };
   selection.value = selected;
 
   try {
-    const { data } = await axios.post("http://127.0.0.1:8000/analyze-word", {
-      word,
-      context,
-    });
-    selected.analysis = typeof data === "string" ? JSON.parse(data) : data;
+    const { data } = await axios.post(
+      "http://127.0.0.1:8000/analyze-word",
+      { word, context },
+      {
+        signal: analysisController.signal,
+        timeout: 30_000,
+      },
+    );
+
+    if (
+      requestId !== analysisRequestId ||
+      selection.value?.index !== index ||
+      selection.value?.word !== word
+    )
+      return;
+
+    const analysis = parseAnalysis(data);
+    const normalizedAnalysis = {
+      word: analysis.word ?? word,
+      pinyin: analysis.pinyin ?? "",
+      meaning: analysis.meaning ?? "",
+      example: analysis.example ?? "",
+      example_pinyin: analysis.example_pinyin ?? "",
+      example_meaning: analysis.example_meaning ?? "",
+    };
+    if (
+      !normalizedAnalysis.meaning &&
+      !normalizedAnalysis.example &&
+      !normalizedAnalysis.pinyin
+    )
+      throw new Error("Incomplete AI response");
+
+    selection.value.analysis = normalizedAnalysis;
+    selection.value.error = null;
   } catch (error) {
-    selected.error =
-      error.response?.status === 429
-        ? "AI rate limit reached. Please try again later."
-        : "Could not analyze this word. Select it again to retry.";
+    if (
+      axios.isCancel(error) ||
+      requestId !== analysisRequestId ||
+      selection.value?.index !== index ||
+      selection.value?.word !== word
+    )
+      return;
+
+    const message =
+      error.code === "ECONNABORTED" || error.code === "ERR_CANCELED"
+        ? "The word analysis timed out. Please select the word again."
+        : error.response?.status === 429
+          ? "AI rate limit reached. Please try again later."
+          : error.response?.data?.detail ||
+            "Could not analyze this word. Select it again to retry.";
+    selection.value.error = message;
+    selection.value.analysis = null;
+  } finally {
+    if (requestId === analysisRequestId) analysisController = null;
   }
 };
 
 const editText = () => {
+  cancelAnalysis();
   editingPage.value = activeIndex.value;
   const page = doc.value.extracted_text[editingPage.value];
   originalText =
@@ -485,7 +572,10 @@ const removeImgWithText = async (index) => {
           <button
             v-if="selection"
             aria-label="Close word details"
-            @click="selection = null"
+            @click="
+              cancelAnalysis();
+              selection = null;
+            "
           >
             ×
           </button>
@@ -497,7 +587,12 @@ const removeImgWithText = async (index) => {
           </svg>
           <span>Select a word to see details</span>
         </div>
-        <div v-else :key="selection.index" class="details" aria-live="polite">
+        <div
+          v-else
+          :key="`${activeIndex}-${selection.index}-${selection.word}`"
+          class="details"
+          aria-live="polite"
+        >
           <div class="word">
             <h2 class="hanzi" lang="zh">{{ selection.word }}</h2>
             <p v-if="selection.analysis" class="pinyin">
@@ -784,7 +879,7 @@ svg {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 15%;
+  object-position: center 40%;
 }
 .page-label {
   position: absolute;
